@@ -1,0 +1,365 @@
+from fastapi import APIRouter
+from app.api.common import *
+from datetime import date
+from app.analyses.search import search_analyses
+from app.analyses.quality import result_quality
+
+router = APIRouter()
+
+def presented_result(analysis:AnalysisRun):
+    result=dict(analysis.result or {})
+    if analysis.analysis_type=='descriptive':
+        result['counts']={key:value for key,value in result.get('counts',{}).items() if key!='author'}
+        if 'author' in result.get('cross_dimensions',[]):
+            result['contingency']=[]
+            result['cross_dimensions']=[]
+            result['notes']=[*result.get('notes',[]),'Cruzamento legado por autor omitido da apresentação; a execução original permanece preservada.']
+    return result
+
+@router.get('/api/studies/{analysis_id}')
+def study(analysis_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from app.analyses.snapshots import snapshot_id
+    from app.models.entities import CorpusSnapshot
+    seed=analysis_access(db,user,analysis_id)
+    root=seed;seen=set()
+    while root.source_analysis_id and root.id not in seen:
+        seen.add(root.id);root=analysis_access(db,user,root.source_analysis_id)
+    identifier=snapshot_id(db,root)
+    if not identifier:raise HTTPException(409,'Este estudo não possui versão preservada do corpus.')
+    rows=[];queue=[root.id];visited=set()
+    while queue:
+        current=queue.pop(0)
+        if current in visited:continue
+        visited.add(current);run=analysis_access(db,user,current)
+        if snapshot_id(db,run)==identifier and run.filters==root.filters:
+            rows.append(run)
+            queue.extend(db.scalars(select(AnalysisRun.id).where(AnalysisRun.source_analysis_id==current)).all())
+    snapshot=db.get(CorpusSnapshot,identifier)
+    return {'id':root.id,'dataset_id':root.dataset_id,'filters':root.filters,'snapshot':{'id':identifier,'sha256':snapshot.sha256,'document_count':snapshot.document_count,'captured_at':snapshot.created_at},'analyses':[{'id':r.id,'name':r.name,'analysis_type':r.analysis_type,'status':r.status,'created_at':r.created_at,'parameters':r.parameters,'result_integrity':result_quality(r.analysis_type,r.result) if r.status=='completed' else None} for r in rows]}
+
+@router.get('/api/studies/{analysis_id}/export')
+def export_study(analysis_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    overview=study(analysis_id,user,db)
+    completed=[r for r in overview['analyses'] if r['status']=='completed']
+    methods=' '.join(f"{r['analysis_type']} foi executado com parâmetros registrados {json.dumps(r['parameters'],ensure_ascii=False,default=str)}." for r in completed)
+    payload={**overview,'methods_paragraph':methods,'results':{r['id']:presented_result(db.get(AnalysisRun,r['id'])) for r in completed},'note':'Resultados computacionais exigem interpretação científica; resultados numéricos inválidos são sinalizados em result_integrity.'}
+    return Response(json.dumps(payload,ensure_ascii=False,default=str),media_type='application/json',headers={'Content-Disposition':f'attachment; filename="radar-estudo-{overview["id"]}.json"'})
+
+@router.get('/api/analyses')
+def analyses(user: User=Depends(current_user),db: Session=Depends(get_db),page: int=Query(1,ge=1),page_size: int=Query(20,ge=1,le=100),search: str=Query('',max_length=200),status: str='',method: str='',start: date|None=None,end: date|None=None,include_total: bool=False):
+    return search_analyses(db,user,page,page_size,search,status,method,start,end,include_total)
+
+
+@router.post('/api/analyses',status_code=201)
+def create_analysis(payload: NewAnalysis,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    dataset=dataset_access(db,user,payload.dataset_id)
+    adapter=DatasetAdapter(dataset)
+    
+    # Encadeamento: herdar filtros da análise fonte
+    source_analysis = None
+    filters = dict(payload.filters)
+    if payload.source_analysis_id:
+        if payload.analysis_type=='contrast':
+            raise HTTPException(422,'A comparação com um segundo recorte exige um novo estudo; não pode herdar o corpus preservado de outro estudo.')
+        source_analysis = db.get(AnalysisRun, payload.source_analysis_id)
+        if not source_analysis:
+            raise HTTPException(404, 'Análise fonte não encontrada.')
+        if source_analysis.user_id != user.id and user.role != 'ADMIN':
+            raise HTTPException(403, 'Você não possui acesso à análise fonte.')
+        from app.analyses.snapshots import snapshot_id
+        if source_analysis.status!='completed' or not snapshot_id(db,source_analysis):
+            raise HTTPException(409,'Para continuar o estudo, conclua uma análise com corpus preservado.')
+        if payload.dataset_id and payload.dataset_id!=source_analysis.dataset_id:
+            raise HTTPException(422,'O estudo deve usar o mesmo banco de dados.')
+        if filters and filters!=source_analysis.filters:
+            raise HTTPException(422,'O recorte mudou. Inicie um novo estudo para preservar a comparação.')
+        dataset=db.get(DatasetRegistry,source_analysis.dataset_id)
+        adapter=DatasetAdapter(dataset)
+        filters=source_analysis.filters or {}
+    if source_analysis:
+        from app.models.entities import CorpusSnapshot
+        count=db.get(CorpusSnapshot,snapshot_id(db,source_analysis)).document_count
+    else:
+        count=adapter.count(filters)
+    if not count: raise HTTPException(422,'O recorte não contém documentos.')
+    limit=settings.max_descriptive_documents if payload.analysis_type=='descriptive' else settings.max_corpus_documents
+    if limit>0 and count>limit: raise HTTPException(422,f'Refine o recorte para até {limit} documentos neste método.')
+    if payload.analysis_type=='network' and not adapter.supports_network: raise HTTPException(422,'Relações sociais indisponíveis neste dataset.')
+    if payload.analysis_type not in {'descriptive','network'} and 'text' not in adapter.columns: raise HTTPException(422,'Texto indisponível neste dataset.')
+    parameters=dict(payload.parameters)
+    if payload.stopwords is not None: parameters['stopwords']=payload.stopwords
+    if payload.analysis_type=='concordance':
+        if not parameters.get('target_term'): raise HTTPException(422,'Informe o termo-alvo para a concordância.')
+        parameters.setdefault('window',5); parameters.setdefault('max_examples',50)
+    if payload.analysis_type=='dictionary':
+        if not parameters.get('terms'): raise HTTPException(422,'Informe ao menos um termo para o dicionário temático.')
+        parameters.setdefault('dimension','platform')
+    if payload.analysis_type=='contrast':
+        cf = parameters.get('contrast_filters')
+        if not cf: raise HTTPException(422,'Informe os filtros do segundo recorte para a comparação.')
+        if not parameters.get('label_a'): parameters['label_a']='Recorte A'
+        if not parameters.get('label_b'): parameters['label_b']='Recorte B'
+        parameters.setdefault('top_n',30)
+        parameters['contrast_filters'] = cf
+    if payload.analysis_type in {'sentiment','ner'}:
+        prefix='sentiment' if payload.analysis_type=='sentiment' else 'ner'
+        for key in ('provider','model','revision'): parameters.setdefault(key,getattr(settings,prefix+'_'+key))
+        if not all(parameters.get(key) for key in ('provider','model','revision')): raise HTTPException(422,'Modelo, provider e revisão não configurados.')
+    if payload.analysis_type=='bertopic':
+        parameters.setdefault('long_text_strategy','chunk_mean')
+        parameters.setdefault('embedding_model',settings.bertopic_embedding_model)
+        parameters.setdefault('embedding_revision',settings.bertopic_embedding_revision)
+        if not parameters['embedding_model'] or not parameters['embedding_revision']: raise HTTPException(422,'Modelo e revisão dos embeddings não configurados.')
+    analysis=AnalysisRun(user_id=user.id,dataset_id=dataset.id,source_analysis_id=payload.source_analysis_id,name=payload.name,analysis_type=payload.analysis_type,filters=filters,parameters=parameters,document_count=count)
+    db.add(analysis)
+    if source_analysis:
+        from app.models.entities import RunLifecycle
+        db.flush();db.add(RunLifecycle(analysis_id=analysis.id,snapshot_id=snapshot_id(db,source_analysis)))
+    db.commit(); db.refresh(analysis)
+    audit(db,user,'analysis_created',analysis.id,{'dataset_id':dataset.id,'method':payload.analysis_type,'count':count,'source_analysis_id':payload.source_analysis_id})
+
+    # Novos tipos executam síncrono no request (dicionário validado com sucesso)
+    if payload.analysis_type in ('concordance','dictionary','contrast'):
+        from app.analyses.engine import run_analysis
+        try:
+            # Limite menor para evitar timeout em datasets grandes
+            sync_limit = 500 if payload.analysis_type == 'concordance' else (settings.max_corpus_documents or 100000)
+            if source_analysis:
+                from app.analyses.snapshots import batches,snapshot_id
+                from itertools import islice
+                records=list(islice((r for batch in batches(db,snapshot_id(db,source_analysis)) for r in batch),sync_limit))
+            else:records=list(adapter.records(filters, limit=sync_limit))
+            contrast_records=None
+            if payload.analysis_type=='contrast' and parameters.get('contrast_filters'):
+                adapter_b=DatasetAdapter(dataset)
+                contrast_records=list(adapter_b.records(parameters['contrast_filters'], limit=500))
+            result=run_analysis(records, payload.analysis_type, parameters, {}, None, contrast_records=contrast_records)
+            analysis.status='completed'
+            analysis.completed_at=now()
+            analysis.document_count=len(records)
+            analysis.result=result
+            db.add(analysis)
+            from app.models.entities import AuditLog
+            db.add(AuditLog(user_id=user.id,action='COMPLETE_ANALYSIS',resource_id=analysis.id))
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            analysis.status='failed'
+            analysis.error=f'{type(exc).__name__}: {str(exc)}' if str(exc) else f'{type(exc).__name__}'
+            db.add(analysis)
+            db.commit()
+    else:
+        try:
+            from app.jobs.tasks import execute_analysis
+            task=execute_analysis.delay(analysis.id)
+            analysis.task_id=task.id; db.commit()
+        except Exception:
+            analysis.status='failed'; analysis.error='Fila de processamento indisponível. Reproduza a análise após restabelecer o serviço.'; db.commit()
+    return obj(analysis)
+
+
+@router.get('/api/analyses/{analysis_id}')
+def analysis_detail(analysis_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    analysis=analysis_access(db,user,analysis_id)
+    if user.role=='ADMIN' and analysis.user_id!=user.id: audit(db,user,'ADMIN_VIEW_ANALYSIS',analysis.id)
+    data={k:v for k,v in obj(analysis).items() if k!='result'}
+    data['duration']=(analysis.completed_at-analysis.started_at).total_seconds() if analysis.completed_at and analysis.started_at else None
+    from app.models.entities import RunLifecycle
+    from app.analyses.snapshots import snapshot_id
+    lifecycle=db.get(RunLifecycle,analysis.id)
+    from app.models.entities import RunTelemetry
+    telemetry=db.get(RunTelemetry,analysis.id)
+    data['execution']={'stage':lifecycle.stage if lifecycle else analysis.status,'heartbeat_at':lifecycle.heartbeat_at if lifecycle else None,'snapshot_id':snapshot_id(db,analysis)}
+    data['execution']['metrics']=telemetry.metrics if telemetry else {}
+    if analysis.status=='completed':data['result_integrity']=result_quality(analysis.analysis_type,analysis.result)
+    return {**data,'validations':[obj(v) for v in db.scalars(select(TopicValidation).where(TopicValidation.analysis_id==analysis_id))]}
+
+
+@router.post('/api/analyses/{analysis_id}/cancel')
+def cancel(analysis_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    analysis=analysis_access(db,user,analysis_id)
+    from sqlalchemy import update
+    changed=db.execute(update(AnalysisRun).where(AnalysisRun.id==analysis_id,AnalysisRun.status.in_(['queued','running'])).values(status='cancelled',completed_at=now()))
+    if not changed.rowcount:raise HTTPException(409,'Análise já finalizada.')
+    audit(db,user,'analysis_cancelled',analysis.id);db.refresh(analysis)
+    return obj(analysis)
+
+
+@router.post('/api/analyses/{analysis_id}/reproduce')
+def reproduce(analysis_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    source=analysis_access(db,user,analysis_id)
+    recorded=(source.result or {}).get('provenance',{}).get('parameters',source.parameters)
+    recorded=dict(recorded)
+    if source.analysis_type=='bertopic':recorded.setdefault('long_text_strategy','truncate')
+    from app.analyses.snapshots import snapshot_id
+    from app.models.entities import RunLifecycle
+    preserved=snapshot_id(db,source)
+    if preserved:
+        clone=AnalysisRun(user_id=user.id,dataset_id=source.dataset_id,name=(source.name+' (reprodução)')[:200],analysis_type=source.analysis_type,filters=source.filters,parameters=recorded,document_count=source.document_count)
+        db.add(clone);db.flush();db.add(RunLifecycle(analysis_id=clone.id,snapshot_id=preserved));db.commit()
+        audit(db,user,'reproduce_snapshot',clone.id,{'snapshot_id':preserved})
+        try:
+            from app.jobs.tasks import execute_analysis
+            task=execute_analysis.delay(clone.id);clone.task_id=task.id;db.commit()
+        except Exception:clone.status='failed';clone.error='Fila indisponível. Tente novamente.';db.commit()
+        return obj(clone)
+    return create_analysis(NewAnalysis(name=(source.name+' (reprodução)')[:200],dataset_id=source.dataset_id,analysis_type=source.analysis_type,filters=source.filters,parameters=recorded),user,db)
+
+
+@router.post('/api/analyses/{analysis_id}/validations',status_code=201)
+def validate_topic(analysis_id: str,payload: Validation,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    analysis=analysis_access(db,user,analysis_id)
+    topics=(analysis.result or {}).get('topics',[])
+    if analysis.status!='completed' or str(payload.topic_id) not in {str(t.get('id',t.get('topic_id'))) for t in topics}: raise HTTPException(422,'Tópico não encontrado nesta análise.')
+    validation=TopicValidation(analysis_id=analysis.id,user_id=user.id,**payload.model_dump())
+    db.add(validation); audit(db,user,'topic_validated',analysis.id,{'topic_id':payload.topic_id})
+    return obj(validation)
+
+
+@router.get('/api/analyses/{analysis_id}/topics/{topic_id}/documents')
+def topic_documents(analysis_id: str,topic_id: str,page: int=1,page_size: int=20,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    if page<1 or not 1<=page_size<=100: raise HTTPException(422,'Paginação inválida.')
+    analysis=analysis_access(db,user,analysis_id)
+    assignments=(analysis.result or {}).get('assignments',[])
+    ids=[row['document_id'] for row in assignments if str(row.get('topic_id'))==topic_id]
+    from app.analyses.snapshots import documents as preserved_documents
+    preserved=preserved_documents(db,analysis,page,page_size,ids=ids)
+    if preserved is not None:return preserved
+    selected=ids[(page-1)*page_size:page*page_size]
+    if not selected: return {'total':len(ids),'items':[],'page':page,'page_size':page_size}
+    dataset=dataset_access(db,user,analysis.dataset_id)
+    adapter=DatasetAdapter(dataset)
+    filters={**analysis.filters,'id':selected}
+    return {'total':len(ids),'items':adapter.records(filters,limit=page_size),'page':page,'page_size':page_size}
+
+
+@router.get('/api/analyses/{analysis_id}/export')
+def export(analysis_id: str,format: Literal['json','csv']='json',user: User=Depends(current_user),db: Session=Depends(get_db)):
+    analysis=analysis_access(db,user,analysis_id)
+    audit(db,user,'analysis_export',analysis.id,{'format':format})
+    quality=result_quality(analysis.analysis_type,analysis.result) if analysis.status=='completed' else None
+    exported={**obj(analysis),'result':presented_result(analysis)}
+    if quality:exported={**exported,'result':{**presented_result(analysis),'integrity':quality}}
+    if format=='json': return Response(json.dumps(exported,default=str,ensure_ascii=False),media_type='application/json',headers={'Content-Disposition':f'attachment; filename="radar-{analysis.id}.json"'})
+    stream=io.StringIO(); writer=csv.writer(stream); writer.writerow(['field','value'])
+    for key,value in (exported.get('result') or {}).items():
+        cell=json.dumps(value,ensure_ascii=False,default=str)
+        writer.writerow([key, "'"+cell if cell.startswith(('=','+','-','@')) else cell])
+    return Response(stream.getvalue(),media_type='text/csv',headers={'Content-Disposition':f'attachment; filename="radar-{analysis.id}.csv"'})
+
+
+@router.get('/api/analyses/{analysis_id}/results')
+def results(analysis_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    analysis=analysis_access(db,user,analysis_id)
+    if analysis.status!='completed': raise HTTPException(409,'Resultados ainda não disponíveis.')
+    data={k:v for k,v in presented_result(analysis).items() if k!='assignments'}
+    quality=result_quality(analysis.analysis_type,analysis.result)
+    if quality:data['integrity']=quality
+    return data
+
+
+@router.get('/api/analyses/{analysis_id}/documents')
+def documents(analysis_id: str,page: int=Query(1,ge=1),page_size: int=Query(20,ge=1,le=100),user: User=Depends(current_user),db: Session=Depends(get_db),dimension: Literal['platform','collection','author','layer1','layer2','keyword','period']|None=None,value: str=Query('',max_length=500),order: Literal['source','score_desc','score_asc','random']='source'):
+    analysis=analysis_access(db,user,analysis_id)
+    if dimension and not value:raise HTTPException(422,'Selecione um valor para explorar os textos.')
+    if dimension=='period':
+        try:date.fromisoformat(value+'-01-01' if len(value)==4 else value+'-01' if len(value)==7 else value)
+        except ValueError:raise HTTPException(422,'Período inválido.')
+    from app.analyses.snapshots import documents as preserved_documents
+    preserved=preserved_documents(db,analysis,page,page_size,dimension,value,order=order)
+    if preserved is not None:return preserved
+    if order!='source':raise HTTPException(409,'Ordenação exige corpus preservado nesta execução.')
+    adapter=DatasetAdapter(dataset_access(db,user,analysis.dataset_id))
+    if dimension:
+        if not value: raise HTTPException(422,'Selecione um valor para explorar os textos.')
+        extra = {dimension:value}
+        if dimension == 'layer1':
+            from sqlalchemy import Boolean
+            column = adapter.columns.get('layer1')
+            if column is not None and isinstance(column.type, Boolean):
+                if value.lower() not in ('true','false'): raise HTTPException(422,'Classificação inválida.')
+                extra = {'layer1':value.lower()=='true'}
+        if dimension == 'period':
+            import calendar
+            try:
+                if len(value)==4: first=date(int(value),1,1); last=date(int(value),12,31)
+                elif len(value)==7:
+                    year,month=map(int,value.split('-')); first=date(year,month,1); last=date(year,month,calendar.monthrange(year,month)[1])
+                else: first=last=date.fromisoformat(value)
+                extra={'start_date':first.isoformat(),'end_date':last.isoformat()}
+            except ValueError: raise HTTPException(422,'Período inválido.')
+        # Intersect conditions; never replace a previously recorded corpus restriction.
+        query=adapter.query(analysis.filters).where(adapter.query(extra).whereclause)
+        with adapter.engine.connect() as connection:
+            total=connection.scalar(select(func.count()).select_from(query.subquery()))
+            items=[dict(r) for r in connection.execute(query.order_by(adapter.columns['id']).limit(page_size).offset((page-1)*page_size)).mappings()]
+        return {'total':total,'items':items,'page':page,'selection':extra}
+    return {'total':adapter.count(analysis.filters),'items':adapter.records(analysis.filters,limit=page_size,offset=(page-1)*page_size),'page':page}
+
+
+@router.post('/api/analyses/{analysis_id}/topics/{topic_id}/validation',status_code=201)
+def topic_validation(analysis_id: str,topic_id: str,payload: TopicInterpretation,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    return validate_topic(analysis_id,Validation(topic_id=topic_id,**payload.model_dump()),user,db)
+
+
+@router.get('/api/analyses/{analysis_id}/status')
+def analysis_status(analysis_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    run=analysis_access(db,user,analysis_id)
+    return {'id':run.id,'status':run.status,'progress':run.progress,'error':run.error}
+
+
+@router.get('/api/analyses/{analysis_id}/topics')
+def topics(analysis_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    return (analysis_access(db,user,analysis_id).result or {}).get('topics',[])
+
+
+@router.get('/api/analyses/{analysis_id}/topics/{topic_id}')
+def topic_detail(analysis_id: str,topic_id: str,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    for topic in topics(analysis_id,user,db):
+        if str(topic.get('id'))==topic_id:return topic
+    raise HTTPException(404,'Tópico não encontrado.')
+
+
+@router.post('/api/analyses/{analysis_id}/topics/merge')
+def merge_topics(analysis_id: str,payload: dict,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    analysis=analysis_access(db,user,analysis_id)
+    if analysis.status!='completed': raise HTTPException(409,'Análise não concluída.')
+    result=analysis.result or {}
+    topics=result.get('topics',[])
+    assignments=result.get('assignments',[])
+    left_id=int(payload['left_id']); right_id=int(payload['right_id'])
+    left=next((t for t in topics if int(t.get('id',t.get('topic_id',-1)))==left_id),None)
+    right=next((t for t in topics if int(t.get('id',t.get('topic_id',-1)))==right_id),None)
+    if not left or not right: raise HTTPException(404,'Um dos tópicos não foi encontrado.')
+    # Merge terms: keep left terms, add right terms not already present
+    left_terms={t['term']:t for t in left.get('terms',[])}
+    for t in right.get('terms',[]):
+        if t['term'] not in left_terms:
+            left_terms[t['term']]=t
+    merged_terms=sorted(left_terms.values(),key=lambda x:float(x.get('weight',0)),reverse=True)[:int(left.get('top_n',10) or 10)]
+    left['terms']=merged_terms
+    left['count']=sum(1 for a in assignments if int(a.get('topic_id')) in (left_id,right_id))
+    left['proportion']=left['count']/max(1,analysis.document_count or 1)
+    # Update assignments: right -> left
+    for a in assignments:
+        if int(a.get('topic_id'))==right_id:
+            a['topic_id']=left_id
+    # Remove right topic
+    result['topics']=[t for t in topics if int(t.get('id',t.get('topic_id',-1)))!=right_id]
+    analysis.result=result
+    from sqlalchemy.orm.attributes import flag_modified
+    flag_modified(analysis, "result")
+    from app.models.entities import AuditLog
+    db.add(AuditLog(user_id=user.id,action='TOPICS_MERGED',resource_id=analysis.id,details={'left_id':left_id,'right_id':right_id,'merged_terms_count':len(merged_terms)}))
+    db.commit()
+    return {'ok':True,'merged_into':left_id,'removed':right_id,'new_count':left['count']}
+
+@router.get('/api/analyses/{analysis_id}/entities/{entity_index}/documents')
+def entity_documents(analysis_id: str,entity_index: int,page: int=Query(1,ge=1),page_size: int=Query(20,ge=1,le=100),user: User=Depends(current_user),db: Session=Depends(get_db)):
+    run=analysis_access(db,user,analysis_id)
+    entities=(run.result or {}).get('entities',[])
+    if not 0<=entity_index<len(entities):raise HTTPException(404,'Entidade não encontrada.')
+    ids=entities[entity_index]['document_ids'];subset=ids[(page-1)*page_size:page*page_size]
+    adapter=DatasetAdapter(dataset_access(db,user,run.dataset_id))
+    return {'total':len(ids),'items':adapter.records({**run.filters,'id':subset},limit=page_size) if subset else [],'page':page}
+

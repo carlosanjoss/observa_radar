@@ -1,0 +1,502 @@
+import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import AxeBuilder from '@axe-core/playwright';
+
+const run = {
+  id: "visual-run",
+  name: "Recorte de teste — resultados",
+  analysis_type: "descriptive",
+  status: "completed",
+  created_at: "2026-10-15T12:00:00Z",
+  document_count: 300,
+  duration: 2.4,
+  filters: { platform: "Teste" },
+  parameters: { stopwords: ["teste"] },
+  validations: [
+    {
+      topic_id: "0",
+      human_label: "Leitura de teste",
+      human_interpretation: "Interpretação <script>alert(1)</script>",
+      user_id: "fixture",
+      created_at: "2026-10-15",
+    },
+  ],
+};
+const data = {
+  total: 300,
+  counts: {
+    platform: { Teste: 200, "Outra plataforma": 100 },
+    layer2: { "Categoria de teste": 200 },
+  },
+  time_series: [
+    { period: "2026-01", count: 100 },
+    { period: "2026-02", count: 80 },
+    { period: "2026-03", count: 120 },
+  ],
+  contingency: [
+    { row: "=FORMULA()", column: "Outra", count: 3 },
+    { row: "Teste", column: "Categoria", count: 4 },
+  ],
+  cross_dimensions: ["platform", "layer2"],
+  notes: ["Somente fixture de teste."],
+  provenance: { corpus_sha256: "fixture-hash" },
+};
+async function setup(page: any, result: any = data, type = "descriptive") {
+  await page.route("**/api/**", async (route: any) => {
+    const path = new URL(route.request().url()).pathname;
+    let body: any = [];
+    if (path === "/api/auth/me")
+      body = {
+        id: "fixture",
+        name: "Pessoa de teste",
+        role: "RESEARCHER",
+        is_active: true,
+      };
+    if (path === "/api/analyses/visual-run")
+      body = { ...run, analysis_type: type };
+    if (path.endsWith("/results")) body = result;
+    if (path.endsWith("/export"))
+      body = {
+        ...run,
+        result: {
+          ...result,
+          assignments: [{ document_id: "original-fixture", topic_id: 0 }],
+        },
+      };
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/analyses/visual-run");
+  await expect(
+    page.getByRole("button", { name: "Exportar", exact: true }),
+  ).toBeVisible();
+}
+async function exportFile(page: any, format: string) {
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: new RegExp("^" + format) })
+    .click();
+  return page.getByRole("dialog");
+}
+
+test('figuras do Word não exibem autor, ABSTAIN ou categorias em inglês',async({page})=>{
+  await setup(page,{counts:{author:{perfil:1},layer2:{political:13,aporophobia:8,sexism:7},layer3:{'(ausente)':115,ABSTAIN:1,N1:129}},notes:[]});
+  const card=page.locator('[data-chart-id="distribution"]');
+  await expect(card.getByRole('button',{name:'Autor'})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Hostilidade',exact:true})).toBeVisible();
+  await card.getByRole('button',{name:'Tipos de preconceito',exact:true}).click();
+  await expect(card).toContainText('Ódio político');
+  await expect(card).toContainText('Aporofobia');
+  await card.getByRole('button',{name:'Hostilidade',exact:true}).click();
+  await expect(card).toContainText('N1');
+  await expect(card).not.toContainText('ABSTAIN');
+  await expect(card).not.toContainText('(ausente)');
+  await page.screenshot({path:'test-results/word-figures.png',fullPage:true});
+});
+
+test('textos mostram ID e classificação em português sem nome do autor',async({page})=>{
+  await setup(page);
+  await page.route('**/api/analyses/visual-run/documents?*',route=>route.fulfill({json:{total:1,items:[{id:'236',author:'spiderdive',platform:'instagram',text:'Texto de exemplo',layer1:'hate',layer2:['aporophobia'],hate_probability:0.82}]}}));
+  await page.getByRole('button',{name:'Textos',exact:true}).click();
+  await expect(page.locator('.document-card')).toContainText('Id 236');
+  await expect(page.locator('.document-card')).toContainText('Classificação: Ódio');
+  await expect(page.locator('.document-card')).toContainText('Aporofobia');
+  await expect(page.locator('.document-card')).toContainText('Probabilidade de ódio atribuída pelo modelo: 82.0%');
+  await expect(page.locator('.document-card')).not.toContainText('spiderdive');
+  const sorted=page.waitForRequest(r=>r.url().includes('/documents?') && r.url().includes('order=score_desc'));
+  await page.getByLabel('Ordenar textos').selectOption('score_desc');
+  await sorted;
+  await page.screenshot({path:'test-results/word-texts.png',fullPage:true});
+});
+
+test('resultado legado inválido mostra alerta e diagnóstico no Markdown sem gráfico enganoso',async({page})=>{
+  await setup(page,{positions:[{unit:'a',position:null},{unit:'b',position:0}],notes:[]},'wordfish');
+  await expect(page.getByRole('heading',{name:'Resultado numérico inválido'})).toBeVisible();
+  await expect(page.locator('.result-integrity-warning')).toContainText('1 de 2 posições');
+  await expect(page.locator('[data-chart-id="positions"]')).toHaveCount(0);
+  const dialog=await exportFile(page,'Markdown');
+  const waiting=page.waitForEvent('download');await dialog.getByRole('button',{name:'Baixar MD'}).click();
+  const md=await readFile((await (await waiting).path())!,'utf8');
+  expect(md).toContain('RESULTADO NUMÉRICO INVÁLIDO');expect(md).toContain('1 de 2 posições');
+});
+
+test('posição zero válida continua visível',async({page})=>{
+  await setup(page,{positions:[{unit:'a',position:0},{unit:'b',position:1}],notes:[]},'wordfish');
+  await expect(page.locator('[data-chart-id="positions"]')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Resultado numérico inválido'})).toHaveCount(0);
+});
+
+test('rede filtra tipos e vizinhança e preserva os filtros no SVG',async({page})=>{
+  await setup(page,{directed:true,nodes:[{id:'a',label:'Alice',platform:'Teste',weighted_degree:5},{id:'b',label:'Bruno',platform:'Teste',weighted_degree:3},{id:'c',label:'Carla',platform:'Outra',weighted_degree:2}],edges:[{source:'a',target:'b',weight:3,types:{reply:3}},{source:'a',target:'c',weight:2,types:{share:2}}]},'network');
+  await page.getByLabel('Tipo de interação',{exact:true}).selectOption('reply');
+  await page.getByLabel('Destacar termo').selectOption('a');
+  await page.getByLabel('Somente vizinhos do termo selecionado').check();
+  await expect(page.getByRole('button',{name:'Destacar Bruno',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Destacar Carla',exact:true})).toHaveCount(0);
+  const dialog=await exportFile(page,'SVG');
+  const waiting=page.waitForEvent('download');await dialog.getByRole('button',{name:'Baixar SVG'}).click();
+  const svg=await readFile((await (await waiting).path())!,'utf8');
+  expect(svg).toContain('Tipo: reply');expect(svg).toContain('Vizinhança: sim');
+  await page.screenshot({path:'test-results/network-filters-desktop.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.screenshot({path:'test-results/network-filters-mobile.png',fullPage:true});
+});
+
+test('edita anotação com etiquetas e exporta o texto revisado',async({page})=>{
+  await setup(page);
+  let note={id:'note',chart_id:'general',text:'Original',tags:[],created_at:'2026-10-18'};
+  await page.route('**/api/analyses/visual-run/annotations',r=>r.fulfill({json:[note]}));
+  await page.route('**/api/analyses/visual-run/annotations/note',async r=>{note={...note,...r.request().postDataJSON()};await r.fulfill({json:note});});
+  await page.getByRole('button',{name:'Anotações e projeto',exact:true}).click();
+  await page.getByRole('button',{name:'Editar anotação',exact:true}).click();
+  await page.getByLabel('Editar texto da anotação').fill('Revisada <script>');
+  await page.getByLabel('Etiquetas separadas por vírgula').fill('validar, leitura');
+  await page.getByRole('button',{name:'Salvar alterações'}).click();
+  await expect(page.getByText('Revisada <script>',{exact:true})).toBeVisible();
+  const dialog=await exportFile(page,'Markdown');
+  const waiting=page.waitForEvent('download');await dialog.getByRole('button',{name:'Baixar MD'}).click();
+  const md=await readFile((await (await waiting).path())!,'utf8');
+  expect(md).toContain('Revisada &lt;script&gt;');expect(md).toContain('validar, leitura');
+});
+
+test('ZIP preserva CRC, tabelas completas, imagens e atribuições',async({page})=>{
+  await setup(page);
+  const dialog=await exportFile(page,'Pacote ZIP');
+  const waiting=page.waitForEvent('download');
+  await dialog.getByRole('button',{name:'Baixar ZIP'}).click();
+  const bytes=await readFile((await (await waiting).path())!);
+  const files=new Map<string,Buffer>();let offset=0;
+  while(bytes.readUInt32LE(offset)===0x04034b50){
+    const size=bytes.readUInt32LE(offset+18),length=bytes.readUInt16LE(offset+26),extra=bytes.readUInt16LE(offset+28);
+    const name=bytes.subarray(offset+30,offset+30+length).toString('utf8');
+    const start=offset+30+length+extra,body=bytes.subarray(start,start+size);
+    let crc=0xffffffff;for(const byte of body){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+    expect((crc^0xffffffff)>>>0).toBe(bytes.readUInt32LE(offset+14));files.set(name,body);offset=start+size;
+  }
+  expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
+  expect(files.get('relatorio.md')!.toString()).toContain('fixture-hash');
+  expect(JSON.parse(files.get('resultado.json')!.toString()).result.assignments).toHaveLength(1);
+  expect(files.has('imagens/temporal.svg')).toBe(true);
+  expect(files.get('imagens/temporal.png')!.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+  expect([...files.keys()].some(k=>k.startsWith('tabelas/'))).toBe(true);
+});
+
+test('visualização salva restaura dimensão e limite pela conta',async({page})=>{
+  let saved:any=null;
+  await setup(page);
+  await page.route('**/api/workspace/state/view*',async route=>{
+    if(route.request().method()==='PUT')saved=route.request().postDataJSON().value;
+    await route.fulfill({json:{value:saved}});
+  });
+  await page.getByLabel('Itens por gráfico').selectOption('20');
+  await page.locator('.dimension-tabs').getByRole('button',{name:'Tipos de preconceito'}).click();
+  await page.getByRole('button',{name:'Salvar visualização',exact:true}).click();
+  await expect(page.getByText('Visualização salva na sua conta.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Itens por gráfico')).toHaveValue('20');
+  await expect(page.locator('.dimension-tabs').getByRole('button',{name:'Tipos de preconceito'})).toHaveAttribute('aria-pressed','true');
+});
+
+test('acessibilidade WCAG AA em resultados e exportação',async({page})=>{
+  await setup(page);
+  await expect(page.locator('[data-chart-id="temporal"]')).toBeVisible();
+  const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+  expect(audit.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+  await exportFile(page,'Pacote ZIP');
+  const dialogAudit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+  expect(dialogAudit.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+});
+
+test('projeto e anotações têm formulário acessível e persistência explícita',async({page})=>{
+  await setup(page);
+  const notes:any[]=[];const projects:any[]=[];
+  await page.route('**/api/projects',async route=>{
+    if(route.request().method()==='POST'){const p={id:'project',...route.request().postDataJSON()};projects.push(p);return route.fulfill({json:p});}
+    await route.fulfill({json:projects});
+  });
+  await page.route('**/api/projects/project',route=>route.fulfill({json:{...projects[0],analyses:[]}}));
+  await page.route('**/api/analyses/visual-run/annotations',async route=>{
+    if(route.request().method()==='POST'){const n={id:'note',created_at:'2026-10-18',...route.request().postDataJSON()};notes.push(n);return route.fulfill({json:n});}
+    await route.fulfill({json:notes});
+  });
+  await page.getByRole('button',{name:'Anotações e projeto',exact:true}).click();
+  await page.getByLabel('Sua anotação', {exact:true}).fill('Observação humana de teste');
+  await page.getByRole('button',{name:'Salvar anotação',exact:true}).click();
+  await expect(page.getByText('Observação humana de teste',{exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'Gerenciar projetos'}).click();
+  await page.getByLabel('Nome do projeto',{exact:true}).fill('Pesquisa de teste');
+  await page.getByLabel('Descrição do projeto',{exact:true}).fill('Projeto sintético');
+  await page.getByRole('button',{name:'Criar projeto',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Pesquisa de teste'})).toBeVisible();
+  await expect(page).toHaveTitle(/Radar/);
+  expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+});
+
+test("exporta Markdown, CSV seguro e JSON completo", async ({ page }) => {
+  await setup(page);
+  let dialog = await exportFile(page, "Markdown");
+  await expect(
+    dialog.getByRole("region", { name: "Prévia da exportação" }),
+  ).toContainText("fixture-hash");
+  let waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Baixar MD", exact: true }).click();
+  let download = await waiting;
+  expect(download.suggestedFilename()).toMatch(/\.md$/);
+  const markdown = await readFile((await download.path())!, "utf8");
+  expect(markdown).toContain("fixture-hash");
+  expect(markdown).toContain("Leitura de teste");
+  expect(markdown).toContain("&lt;script&gt;");
+  expect(markdown).not.toContain("<script>");
+  dialog = await exportFile(page, "CSV");
+  await dialog.getByRole("combobox").selectOption("contingency");
+  waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Baixar CSV" }).click();
+  download = await waiting;
+  const csv = await readFile((await download.path())!, "utf8");
+  expect(csv).toContain('"\'=FORMULA()"');
+  expect(csv).toContain('"3"');
+  dialog = await exportFile(page, "JSON");
+  waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Baixar JSON" }).click();
+  download = await waiting;
+  const json = JSON.parse(await readFile((await download.path())!, "utf8"));
+  expect(json.result.assignments[0].document_id).toBe("original-fixture");
+  expect(json.validations).toHaveLength(1);
+});
+
+test("exporta SVG e PNG renderizáveis e mantém controles legíveis no celular", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByRole("button", { name: "Ampliar Evolução no tempo" }).click();
+  await expect(page.locator('[data-chart-id="temporal"]')).toHaveClass(
+    /chart-expanded/,
+  );
+  let dialog = await exportFile(page, "SVG");
+  await dialog.getByRole("combobox").selectOption("temporal");
+  await expect(
+    dialog.getByAltText("Prévia do gráfico que será exportado"),
+  ).toBeVisible();
+  let waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Baixar SVG" }).click();
+  let file = await waiting;
+  const svg = await readFile((await file.path())!, "utf8");
+  expect(svg).toContain("Evolução no tempo");
+  expect(svg).toContain("3 períodos");
+  expect(
+    await page.evaluate(
+      (s) =>
+        new DOMParser()
+          .parseFromString(s, "image/svg+xml")
+          .querySelector("parsererror") === null,
+      svg,
+    ),
+  ).toBe(true);
+  dialog = await exportFile(page, "PNG");
+  await dialog.getByRole("combobox").selectOption("temporal");
+  waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Baixar PNG" }).click();
+  file = await waiting;
+  const bytes = await readFile((await file.path())!);
+  expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  expect(bytes.length).toBeGreaterThan(5000);
+  const rendered = await page.evaluate(async (b64) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + b64;
+    await image.decode();
+    const c = document.createElement("canvas");
+    c.width = image.width;
+    c.height = image.height;
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, c.width, c.height).data;
+    let colored = 0;
+    for (let i = 0; i < pixels.length; i += 4)
+      if (pixels[i] < 200 && pixels[i + 3] > 0) colored++;
+    return { width: image.width, colored };
+  }, bytes.toString("base64"));
+  expect(rendered.width).toBeGreaterThan(800);
+  expect(rendered.colored).toBeGreaterThan(1000);
+  await page.screenshot({
+    path: "test-results/results-desktop.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Exportar", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/results-mobile.png",
+    fullPage: true,
+  });
+});
+
+test("rede permite destacar relações e exportar seu recorte visual", async ({
+  page,
+}) => {
+  const nodes = Array.from({ length: 35 }, (_, i) => ({
+    id: "n" + i,
+    label: "Perfil de teste " + i,
+    platform: "Teste",
+    in_degree: i,
+    out_degree: 2,
+    weighted_degree: 40 - i,
+  }));
+  const edges = nodes
+    .slice(1)
+    .map((n, i) => ({ source: "n0", target: n.id, weight: i + 1 }));
+  await setup(
+    page,
+    {
+      nodes,
+      edges,
+      directed: true,
+      interaction_count: 595,
+      notes: ["Fixture de rede."],
+    },
+    "network",
+  );
+  await page.getByLabel("Nós exibidos").selectOption("20");
+  await page
+    .getByLabel("Buscar termo na rede completa")
+    .fill("Perfil de teste 34");
+  await page
+    .getByRole("button", { name: "Perfil de teste 34 Teste", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Relações de Perfil de teste 34" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Destacar Perfil de teste 34",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByLabel("Destacar termo").selectOption("n0");
+  await expect(
+    page.getByRole("button", { name: "Limpar destaque" }),
+  ).toBeVisible();
+  const dialog = await exportFile(page, "SVG");
+  await dialog.getByRole("combobox").selectOption("network");
+  const waiting = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Baixar SVG" }).click();
+  const svg = await readFile((await (await waiting).path())!, "utf8");
+  expect(svg).toContain("20 de 35 nós");
+  expect(svg).toContain("Perfil de teste");
+  await page.screenshot({
+    path: "test-results/results-network.png",
+    fullPage: true,
+  });
+});
+
+test("gráfico abre textos com seleção explícita e permite limpar", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/api/analyses/visual-run/documents?*", (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          {
+            id: "selected",
+            text: "Evidência real da fixture",
+            platform: "Teste",
+          },
+        ],
+      },
+    }),
+  );
+  const card = page.locator('[data-chart-id="distribution"]');
+  await card
+    .getByText("Consultar valores e abrir textos", { exact: true })
+    .click();
+  const request = page.waitForRequest((r) => r.url().includes("/documents?"));
+  await card
+    .getByRole("button", { name: "Ver textos de Teste", exact: true })
+    .click();
+  const url = new URL((await request).url());
+  expect(url.searchParams.get("dimension")).toBe("platform");
+  expect(url.searchParams.get("value")).toBe("Teste");
+  await expect(
+    page.getByText("Seleção adicional: Plataforma: Teste"),
+  ).toBeVisible();
+  await expect(page.getByText("Evidência real da fixture")).toBeVisible();
+  await expect(page.getByLabel("Recorte original da análise")).toContainText(
+    "300 documentos",
+  );
+  const clear = page.waitForRequest(
+    (r) => r.url().includes("/documents?") && !r.url().includes("dimension="),
+  );
+  await page.getByRole("button", { name: "Limpar seleção dos textos" }).click();
+  await clear;
+  await expect(
+    page.getByText("Seleção adicional: Plataforma: Teste"),
+  ).toHaveCount(0);
+});
+
+test("preferências persistem e comparação destaca filtros diferentes", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByText("Visualização", { exact: true }).click();
+  await page
+    .getByLabel("Tamanho do texto", { exact: true })
+    .selectOption("large");
+  await page
+    .getByLabel("Organização dos gráficos", { exact: true })
+    .selectOption("grid");
+  await page.getByLabel("Contraste", { exact: true }).selectOption("high");
+  await page.reload();
+  await expect(page.locator(".design-refresh")).toHaveAttribute(
+    "data-text",
+    "large",
+  );
+  await expect(page.locator(".design-refresh")).toHaveAttribute(
+    "data-layout",
+    "grid",
+  );
+  await page.route("**/api/analyses/second", (r) =>
+    r.fulfill({
+      json: {
+        ...run,
+        id: "second",
+        name: "Outra análise",
+        filters: { platform: "Outra plataforma" },
+        document_count: 150,
+      },
+    }),
+  );
+  await page.goto("/compare?ids=visual-run,second");
+  await expect(
+    page.getByRole("heading", { name: "Comparar análises" }),
+  ).toBeVisible();
+  await expect(page.locator(".comparison-difference")).toContainText(
+    "Outra plataforma",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Distribuições do corpus" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/comparison-desktop.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/comparison-mobile.png",
+    fullPage: true,
+  });
+});

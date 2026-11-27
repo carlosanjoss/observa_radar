@@ -1,0 +1,103 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from collections import defaultdict
+from datetime import date, datetime
+import math
+from .text import tokens,DEFAULT_STOPWORDS
+from .units import unit_key
+
+GROUP_FILTERS = ('platform', 'layer2', 'start_date', 'end_date', 'keyword')
+
+def _group_matches(record, group):
+    if group.get('platform') and record.get('platform') != group['platform']: return False
+    if group.get('layer2') and group['layer2'] not in (record.get('layer2') or []): return False
+    stamp = record.get('created_at')
+    if group.get('start_date') or group.get('end_date'):
+        if not stamp: return False
+        day = stamp.date() if isinstance(stamp, datetime) else date.fromisoformat(str(stamp)[:10])
+        if group.get('start_date') and day < date.fromisoformat(group['start_date']): return False
+        if group.get('end_date') and day > date.fromisoformat(group['end_date']): return False
+    if group.get('keyword') and group['keyword'].casefold() not in str(record.get('text') or '').casefold(): return False
+    return True
+
+def _validate_groups(groups):
+    if not isinstance(groups, list) or len(groups)>20: raise ValueError('Informe no máximo 20 grupos de referência.')
+    seen=set()
+    for group in groups:
+        if not isinstance(group,dict) or not any(group.get(k) for k in GROUP_FILTERS): raise ValueError('Cada grupo precisa de pelo menos um filtro.')
+        if set(group)-set(GROUP_FILTERS)-{'id','position'}: raise ValueError('Filtro de grupo não reconhecido.')
+        if not isinstance(group.get('id'),str) or not group['id'] or len(group['id'])>100: raise ValueError('Identificador de grupo inválido.')
+        if group['id'] in seen: raise ValueError('Identificadores de grupo repetidos.')
+        seen.add(group['id'])
+        if not isinstance(group.get('position'),(int,float)) or isinstance(group['position'],bool) or not math.isfinite(group['position']): raise ValueError('Posição de grupo inválida.')
+        for field in GROUP_FILTERS:
+            if group.get(field) is not None and not isinstance(group[field],str): raise ValueError('Filtro de grupo inválido.')
+            if isinstance(group.get(field),str) and len(group[field])>200: raise ValueError('Filtro de grupo muito longo.')
+        for field in ('start_date','end_date'):
+            if group.get(field): date.fromisoformat(group[field])
+        if group.get('start_date') and group.get('end_date') and group['start_date']>group['end_date']: raise ValueError('Período do grupo inválido.')
+
+def run(records, method, p):
+    executable = shutil.which(os.getenv('RSCRIPT_PATH', 'Rscript'))
+    if not executable: raise ValueError('Runtime R/quanteda não disponível para escalonamento.')
+    unit = p.get('unit', 'document')
+    if unit not in ('document','author'): raise ValueError('Unidade de escalonamento inválida.')
+    groups = defaultdict(list)
+    words=p.get('stopwords',DEFAULT_STOPWORDS)
+    if not isinstance(words,list) or any(not isinstance(w,str) for w in words):raise ValueError('Stopwords devem ser uma lista de palavras.')
+    stops=set(w.lower() for w in words)
+    reference_groups=p.get('reference_groups',[]) if method=='wordscores' else []
+    _validate_groups(reference_groups)
+    if reference_groups and unit!='document': raise ValueError('Referências por grupo exigem unidade documento.')
+    group_members={group['id']:set() for group in reference_groups}
+    for r in records:
+        t=tokens(r.get('text',''),stops)
+        key = unit_key(r,unit,p.get('unit_identity','legacy_author'))
+        if key is None: raise ValueError('Há documentos sem identificador da unidade selecionada.')
+        groups[str(key)].extend(t)
+        for group in reference_groups:
+            if _group_matches(r,group):group_members[group['id']].add(str(key))
+    if len(groups) < 3: raise ValueError('Escalonamento exige pelo menos três unidades.')
+    from .quality import vocabulary_diagnostics
+    diagnostics=vocabulary_diagnostics(groups)
+    if diagnostics['empty_units']:raise ValueError(f"Escalonamento possui {diagnostics['empty_units']} unidades sem termos após a preparação. Revise o recorte e as stopwords.")
+    references = p.get('references', {})
+    if method == 'wordscores':
+        if not isinstance(references,dict): raise ValueError('Referências inválidas.')
+        if any(str(key) not in groups for key in references): raise ValueError('Referência fora do corpus.')
+        references = {str(k): float(v) for k,v in references.items()}
+        if not all(math.isfinite(v) for v in references.values()): raise ValueError('Posições de referência devem ser finitas.')
+        for group in reference_groups:
+            members=group_members[group['id']]
+            if not members: raise ValueError('Grupo de referência sem documentos no recorte preservado.')
+            for key in members:
+                if key in references and references[key]!=float(group['position']): raise ValueError('Grupos de referência com posições conflitantes para o mesmo documento.')
+                references[key]=float(group['position'])
+        if len(references)<2 or len(set(references.values()))<2: raise ValueError('Informe pelo menos duas referências com posições distintas.')
+    direction = p.get('direction')
+    if method == 'wordfish' and (not isinstance(direction,list) or len(direction)!=2 or direction[0]==direction[1] or any(str(k) not in groups for k in direction)):
+        raise ValueError('Wordfish exige duas unidades distintas para definir a orientação da escala.')
+    payload = {'method':method, 'units':list(groups), 'texts':[' '.join(v) for v in groups.values()], 'references':references, 'direction':direction, 'seed':int(p.get('seed',42))}
+    completed = subprocess.run([executable, str(Path(__file__).with_suffix('.R'))], input=json.dumps(payload), text=True, encoding='utf-8', capture_output=True, timeout=1800, check=False)
+    if completed.returncode: raise ValueError('quanteda não concluiu o ajuste. Verifique vocabulário, referências e dependências do runtime R.')
+    result = json.loads(completed.stdout)
+    from .quality import scaling_quality
+    quality=scaling_quality(result,groups)
+    if quality['status']=='invalid':
+        raise ValueError('Escalonamento não produziu posições finitas para todas as unidades. Revise o vocabulário compartilhado, o recorte e as referências ou orientação; o resultado não pode ser interpretado. '+f"Diagnóstico: {diagnostics['units']} unidades, {diagnostics['vocabulary_terms']} termos e {diagnostics['vocabulary_components']} grupos separados por ausência de termos compartilhados.")
+    result['integrity']=quality
+    result['vocabulary_diagnostics']=diagnostics
+    result['unit'] = unit
+    result['unit_identity'] = p.get('unit_identity','legacy_author')
+    for position in result.get('positions',[]):
+        position['label']=p.get('reference_labels',{}).get(str(position.get('unit')),str(position.get('unit')))
+    result['references'] = references
+    if reference_groups:
+        result['reference_groups']=[{**group,'document_count':len(group_members[group['id']])} for group in reference_groups]
+    result['direction'] = direction
+    result['notes'] = ['Escalas não recebem interpretações políticas automáticas. Wordscores usa previsão não reescalonada; Wordfish usa orientação explicitamente escolhida.']
+    if unit=='author':result['notes'].append('Autores são agrupados pelo nome armazenado. Homônimos podem ser unidos; variantes podem separar uma pessoa. Novas análises também distinguem plataformas.')
+    return result

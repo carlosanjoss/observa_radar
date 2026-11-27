@@ -1,0 +1,311 @@
+{
+  "created_at": "2026-10-19T21:45:42.927119+00:00",
+  "technical_only": true,
+  "source_read_only": true,
+  "sample_documents": 1000,
+  "runs": [
+    {
+      "id": "9ea830a8-4010-421b-81d8-83a784134ad2",
+      "name": "[TESTE] Descritiva mensal — todas as plataformas",
+      "method": "descriptive",
+      "documents": 1000,
+      "status": "completed",
+      "seconds": 0.928635,
+      "error": null
+    },
+    {
+      "id": "67c2cadb-a18e-4412-94dd-e7d03076ef59",
+      "name": "[TESTE] Descritiva diária — classificação",
+      "method": "descriptive",
+      "documents": 1000,
+      "status": "completed",
+      "seconds": 0.389912,
+      "error": null
+    },
+    {
+      "id": "ff97749d-961e-4ed2-bdef-69eba78ce537",
+      "name": "[TESTE] Camada 2 — um tipo",
+      "method": "descriptive",
+      "documents": 22,
+      "status": "completed",
+      "seconds": 0.245748,
+      "error": null
+    },
+    {
+      "id": "df9b43da-e004-4e4b-a4cd-468110ec1e6b",
+      "name": "[TESTE] Camada 2 — dois tipos (união)",
+      "method": "descriptive",
+      "documents": 23,
+      "status": "completed",
+      "seconds": 0.261642,
+      "error": null
+    },
+    {
+      "id": "81dcb071-fa60-4965-b4ab-f5b0596a4fa0",
+      "name": "[TESTE] Rede — facebook",
+      "method": "network",
+      "documents": 250,
+      "status": "completed",
+      "seconds": 0.958145,
+      "error": null
+    },
+    {
+      "id": "279ff2ee-c6db-46e1-a6b3-e22730436e88",
+      "name": "[TESTE] Rede — instagram",
+      "method": "network",
+      "documents": 250,
+      "status": "completed",
+      "seconds": 1.311855,
+      "error": null
+    },
+    {
+      "id": "c3465983-9a33-449a-9fa8-1909ccd15b3d",
+      "name": "[TESTE] Lexical — janela 3",
+      "method": "lexical",
+      "documents": 200,
+      "status": "completed",
+      "seconds": 1.08458,
+      "error": null
+    },
+    {
+      "id": "c7f1ef97-e2df-4ba6-bf4a-7f0ae9f8eae8",
+      "name": "[TESTE] Lexical — janela 8",
+      "method": "lexical",
+      "documents": 200,
+      "status": "completed",
+      "seconds": 0.859689,
+      "error": null
+    },
+    {
+      "id": "140bf704-6a10-40cf-984b-74bbf8716799",
+      "name": "[TESTE] LDA — 3 tópicos",
+      "method": "lda",
+      "documents": 200,
+      "status": "completed",
+      "seconds": 4.33975,
+      "error": null
+    },
+    {
+      "id": "79fb40d4-3972-4d9e-81e4-5796ebc9aa56",
+      "name": "[TESTE] LDA — 6 tópicos",
+      "method": "lda",
+      "documents": 200,
+      "status": "completed",
+      "seconds": 3.524247,
+      "error": null
+    },
+    {
+      "id": "91a53de0-1bb3-441c-86a6-8d469c2ca876",
+      "name": "[TESTE] BERTopic — textos completos em trechos",
+      "method": "bertopic",
+      "documents": 100,
+      "status": "completed",
+      "seconds": 44.204059,
+      "error": null
+    },
+    {
+      "id": "552f35cb-1c8e-4dc4-934b-8322447a0b2c",
+      "name": "[TESTE] BERTopic — início do texto (comparação)",
+      "method": "bertopic",
+      "documents": 100,
+      "status": "completed",
+      "seconds": 23.009912,
+      "error": null
+    },
+    {
+      "id": "1a5d0c82-0387-4d99-967b-6fcd04a54085",
+      "name": "[TESTE] Wordscores — referências técnicas arbitrárias",
+      "method": "wordscores",
+      "documents": 80,
+      "status": "completed",
+      "seconds": 4.107191,
+      "error": null
+    },
+    {
+      "id": "ee91ef81-0e91-48a0-b653-f15a7a251458",
+      "name": "[TESTE] Wordfish — orientação técnica arbitrária",
+      "method": "wordfish",
+      "documents": 80,
+      "status": "completed",
+      "seconds": 2.297818,
+      "error": null
+    },
+    {
+      "id": "d7ef1948-ccf9-41d4-8eb4-ec00ad46ed8b",
+      "name": "[TESTE] Descritiva mensal — todas as plataformas (reprodução)",
+      "method": "descriptive",
+      "documents": 1000,
+      "status": "completed",
+      "seconds": 0.092522,
+      "error": null
+    },
+    {
+      "id": "e9666782-bbdb-4405-b4c1-0aa5d319dd6f",
+      "name": "[TESTE] Wordfish — orientação técnica arbitrária (reprodução)",
+      "method": "wordfish",
+      "documents": 80,
+      "status": "failed",
+      "expected_status": "failed",
+      "error": "Escalonamento não produziu posições finitas para todas as unidades. Revise o vocabulário compartilhado, o recorte e as referências ou orientação; o resultado não pode ser interpretado.",
+      "seconds": 2.096401
+    }
+  ],
+  "checks": [
+    {
+      "check": "snapshot_replay",
+      "passed": true
+    },
+    {
+      "analysis_id": "9ea830a8-4010-421b-81d8-83a784134ad2",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "67c2cadb-a18e-4412-94dd-e7d03076ef59",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "ff97749d-961e-4ed2-bdef-69eba78ce537",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "df9b43da-e004-4e4b-a4cd-468110ec1e6b",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "81dcb071-fa60-4965-b4ab-f5b0596a4fa0",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "279ff2ee-c6db-46e1-a6b3-e22730436e88",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "c3465983-9a33-449a-9fa8-1909ccd15b3d",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "c7f1ef97-e2df-4ba6-bf4a-7f0ae9f8eae8",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "140bf704-6a10-40cf-984b-74bbf8716799",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "140bf704-6a10-40cf-984b-74bbf8716799",
+      "check": "topic_documents",
+      "passed": true
+    },
+    {
+      "analysis_id": "79fb40d4-3972-4d9e-81e4-5796ebc9aa56",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "79fb40d4-3972-4d9e-81e4-5796ebc9aa56",
+      "check": "topic_documents",
+      "passed": true
+    },
+    {
+      "analysis_id": "91a53de0-1bb3-441c-86a6-8d469c2ca876",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "91a53de0-1bb3-441c-86a6-8d469c2ca876",
+      "check": "topic_documents",
+      "passed": true
+    },
+    {
+      "analysis_id": "552f35cb-1c8e-4dc4-934b-8322447a0b2c",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "552f35cb-1c8e-4dc4-934b-8322447a0b2c",
+      "check": "topic_documents",
+      "passed": true
+    },
+    {
+      "analysis_id": "1a5d0c82-0387-4d99-967b-6fcd04a54085",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "ee91ef81-0e91-48a0-b653-f15a7a251458",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "d7ef1948-ccf9-41d4-8eb4-ec00ad46ed8b",
+      "check": "snapshot_documents_and_json",
+      "passed": true
+    },
+    {
+      "analysis_id": "ff97749d-961e-4ed2-bdef-69eba78ce537",
+      "check": "layer2_OR_against_preserved_corpus",
+      "passed": true
+    },
+    {
+      "analysis_id": "df9b43da-e004-4e4b-a4cd-468110ec1e6b",
+      "check": "layer2_OR_against_preserved_corpus",
+      "passed": true
+    },
+    {
+      "analysis_id": "81dcb071-fa60-4965-b4ab-f5b0596a4fa0",
+      "check": "network_weights_and_coverage",
+      "passed": true
+    },
+    {
+      "analysis_id": "279ff2ee-c6db-46e1-a6b3-e22730436e88",
+      "check": "network_weights_and_coverage",
+      "passed": true
+    },
+    {
+      "analysis_id": "140bf704-6a10-40cf-984b-74bbf8716799",
+      "check": "all_documents_assigned_once",
+      "passed": true
+    },
+    {
+      "analysis_id": "79fb40d4-3972-4d9e-81e4-5796ebc9aa56",
+      "check": "all_documents_assigned_once",
+      "passed": true
+    },
+    {
+      "analysis_id": "91a53de0-1bb3-441c-86a6-8d469c2ca876",
+      "check": "all_documents_assigned_once",
+      "passed": true
+    },
+    {
+      "analysis_id": "552f35cb-1c8e-4dc4-934b-8322447a0b2c",
+      "check": "all_documents_assigned_once",
+      "passed": true
+    },
+    {
+      "analysis_id": "1a5d0c82-0387-4d99-967b-6fcd04a54085",
+      "check": "scaling_finite_positions",
+      "passed": true
+    },
+    {
+      "analysis_id": "ee91ef81-0e91-48a0-b653-f15a7a251458",
+      "check": "scaling_finite_positions",
+      "passed": false
+    },
+    {
+      "analysis_id": "e9666782-bbdb-4405-b4c1-0aa5d319dd6f",
+      "check": "nonfinite_scaling_rejected_after_fix",
+      "passed": true
+    }
+  ],
+  "project_id": "9daacd9c-94a5-432f-be7a-6cc8d6e977d7",
+  "finding": "Wordfish original: 80 posições nulas indevidamente marcadas como sucesso. Guard de finitude e completude corrigido; reprodução deve falhar explicitamente. Evidência original preservada com anotação."
+}

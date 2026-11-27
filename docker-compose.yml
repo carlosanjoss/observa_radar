@@ -1,0 +1,100 @@
+name: radar-research
+x-backend: &backend
+  build:
+    context: ./backend
+    args:
+      INSTALL_R: ${INSTALL_R:-false}
+      INSTALL_NLP: ${INSTALL_NLP:-false}
+  env_file:
+    - .env
+  volumes:
+    - model_cache:/home/radar/.cache/huggingface
+  environment:
+    APP_DATABASE_URL: postgresql+psycopg://radar_app:${APP_DB_PASSWORD:?Configure APP_DB_PASSWORD in .env}@postgres:5432/radar_app
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: radar_app
+      POSTGRES_USER: radar_app
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?Configure APP_DB_PASSWORD in .env}
+    volumes:
+      - app_database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U radar_app -d radar_app"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-bookworm
+    command: [redis-server, --appendonly, "yes"]
+    volumes:
+      - queue_data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *backend
+    command: [alembic, upgrade, head]
+    restart: "no"
+  backend:
+    <<: *backend
+    volumes:
+      - model_cache:/home/radar/.cache/huggingface
+      - app_backups:/backups:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    <<: *backend
+    command: [celery, -A, app.jobs.tasks.celery_app, worker, --loglevel=info, --concurrency=1, --max-tasks-per-child=1]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+  backup:
+    build: ./ops
+    environment:
+      PGHOST: postgres
+      PGUSER: radar_app
+      PGPASSWORD: ${APP_DB_PASSWORD:?Configure APP_DB_PASSWORD in .env}
+      PGDATABASE: radar_app
+      BACKUP_INTERVAL_SECONDS: 86400
+      BACKUP_KEEP: 7
+    volumes:
+      - app_backups:/backups
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  app_backups:
+  model_cache:
+  app_database:
+  queue_data:

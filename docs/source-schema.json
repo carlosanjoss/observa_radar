@@ -1,0 +1,4466 @@
+[
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "bert_row_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "original_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "source_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "text_raw",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "text_normalized",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "normalized_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "binary_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "binary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "hate_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "binary_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "binary_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "multilabel_labels",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_ageism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_aporophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_body_shame",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_capacitism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_lgbtphobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_political",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_racism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_religious_intolerance",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_sexism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "score_xenophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "multilabel_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "multilabel_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "binary_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "binary_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "multilabel_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "multilabel_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "inferred_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "processing_time_ms",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "root_post_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "root_post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "parent_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "hierarchy_depth",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "thread_size",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "is_hate",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert",
+    "column": "n_hate_types",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "source_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "text_raw",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "text_normalized",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "normalized_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "depth",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "is_reply",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "post_pk",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "like_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "reply_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_fonte",
+    "column": "quality_score",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "bert_row_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "original_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "source_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "text_raw",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "text_normalized",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "normalized_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "depth",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "is_reply",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "post_pk",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "like_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "reply_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "quality_score",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "binary_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "binary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "hate_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "binary_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "binary_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "multilabel_labels",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_ageism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_aporophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_body_shame",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_capacitism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_lgbtphobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_political",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_racism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_religious_intolerance",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_sexism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "score_xenophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "multilabel_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "multilabel_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "binary_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "binary_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "multilabel_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "multilabel_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "inferred_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "processing_time_ms",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "root_post_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "root_post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "parent_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "hierarchy_depth",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "thread_size",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "is_hate",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "analise_bert_full",
+    "column": "n_hate_types",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "bert_row_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "original_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "source_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "text_raw",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "text_normalized",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "normalized_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "binary_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "binary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "hate_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "binary_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "binary_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "multilabel_labels",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_ageism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_aporophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_body_shame",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_capacitism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_lgbtphobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_political",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_racism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_religious_intolerance",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_sexism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "score_xenophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "multilabel_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "multilabel_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "binary_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "binary_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "multilabel_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "multilabel_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "inferred_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "processing_time_ms",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "bak_periodo_eleicoes_1_turno_bert_20261006",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "content_type",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "text",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "author",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "author_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "language",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "post_external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "parent_external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "post_pk",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "is_reply",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "depth",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "like_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "reply_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "quality_score",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "quality_flags",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "is_usable",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "mongo_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "comments",
+    "column": "source_system",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_comments",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_comments",
+    "column": "page_slug",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_posts",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_posts",
+    "column": "page_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_posts",
+    "column": "page_slug",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_posts",
+    "column": "reactions",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "facebook_posts",
+    "column": "media_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "is_hate",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "hate_probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "target_identified",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "textual_evidence",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "justification",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "raw_response",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "attempt_count",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "inference_seconds",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "analyzed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "pred_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "pred_hate",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analyses",
+    "column": "reused_from_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analysis_categories",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analysis_categories",
+    "column": "category_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_analysis_categories",
+    "column": "probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "category_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "category_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "description",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "sort_order",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "active",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "positive_example",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_categories",
+    "column": "boundary_example",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "run_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "filters",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "total_selected",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "processed_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "success_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "error_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "started_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "finished_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gemma_hate_runs",
+    "column": "reused_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gold_duplicate_map",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_duplicate_map",
+    "column": "canonical_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_duplicate_map",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gold_duplicate_map",
+    "column": "refreshed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "review_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "review_status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "final_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "final_hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "review_note",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "assigned_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "reviewed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "batch_item_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_hate_reviews",
+    "column": "review_round",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_login_attempts",
+    "column": "attempt_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_login_attempts",
+    "column": "attempted_username",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gold_login_attempts",
+    "column": "succeeded",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gold_login_attempts",
+    "column": "attempted_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "final_hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "layer3_level",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "layer3_answers",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "layer4_dimensions",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "review_note",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "reviewer_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_dataset",
+    "column": "reviewed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "audit_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "nli_review_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "actor_reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "event_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "previous_value",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "new_value",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_review_audit",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "nli_review_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "review_status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "layer3_level",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "layer3_answers",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "layer4_dimensions",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "review_note",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "assigned_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "reviewed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_nli_reviews",
+    "column": "invalidated_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "audit_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "review_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "actor_reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "event_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "previous_value",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "new_value",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "metadata",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_audit",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "decision_status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "final_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "final_hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "resolved_by",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "resolved_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_consensus",
+    "column": "updated_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "freeze_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "frozen",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "frozen_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "frozen_by",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "unfrozen_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "unfrozen_by",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "reason",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_review_freeze",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewer_sessions",
+    "column": "session_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewer_sessions",
+    "column": "reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewer_sessions",
+    "column": "token_hash",
+    "type": "character"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewer_sessions",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewer_sessions",
+    "column": "expires_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewer_sessions",
+    "column": "last_seen_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "display_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "reviewer_code",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "active",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "username",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "password_hash",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "password_salt",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "role",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "must_change_password",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "last_login_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "double_review_enabled",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "gold_reviewers",
+    "column": "review_target",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batch_items",
+    "column": "batch_item_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batch_items",
+    "column": "batch_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batch_items",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batch_items",
+    "column": "stratum",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batch_items",
+    "column": "target_reviews",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batch_items",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "batch_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "batch_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "requested_size",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "selected_size",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "double_review_percent",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "created_by",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "closed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "csv_content",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "csv_columns",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "target_reviews",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "gold_sampling_batches",
+    "column": "freeze_snapshot",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "source_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "text_raw",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "text_normalized",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno",
+    "column": "normalized_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "bert_row_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "original_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "source_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "post_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "text_raw",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "text_normalized",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "normalized_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "binary_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "binary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "hate_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "binary_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "binary_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "multilabel_labels",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_ageism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_aporophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_body_shame",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_capacitism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_lgbtphobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_political",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_racism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_religious_intolerance",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_sexism",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "score_xenophobia",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "multilabel_original_content_tokens",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "multilabel_truncated_policy_b",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "binary_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "binary_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "multilabel_model_repo",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "multilabel_model_revision",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "inferred_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "processing_time_ms",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert_worklist",
+    "column": "seq",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "periodo_eleicoes_1_turno_bert_worklist",
+    "column": "original_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "content_type",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "text",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "author",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "author_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "language",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "like_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "share_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "comment_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "retweet_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "reply_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "quote_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "view_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "quality_score",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "quality_flags",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "is_usable",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "mongo_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "source_system",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "posts",
+    "column": "is_anchor",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "score_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "result_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "dimension_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "dimension_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "construct_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "construct_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "hypothesis_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "hypothesis_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "hypothesis_text",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "entailment_probability_3way",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "neutral_probability_3way",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "contradiction_probability_3way",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "label_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "inference_time_seconds",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_hypothesis_scores",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "result_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "source_gemma_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "nli_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "hypotheses_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "config_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "primary_dimension",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "primary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "active_dimensions",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "dimension_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "construct_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "toxicity_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "toxicity_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer3_results",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "score_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "result_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "dimension_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "dimension_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "construct_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "construct_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "hypothesis_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "hypothesis_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "hypothesis_text",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "entailment_probability_3way",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "neutral_probability_3way",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "contradiction_probability_3way",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "label_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "inference_time_seconds",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_hypothesis_scores",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "result_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "source_gemma_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "nli_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "hypotheses_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "config_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "primary_dimension",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "primary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "active_dimensions",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "dimension_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "construct_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_layer4_results",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "run_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "layer_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "nli_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "hypotheses_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "config_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "source_gemma_model",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "source_gemma_prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "source_platforms",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "total_selected",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "processed_count",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "started_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "finished_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "radar_nli_runs",
+    "column": "error_message",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_comments",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_comments",
+    "column": "score",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_comments",
+    "column": "subreddit",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_comments",
+    "column": "is_reply_to_comment",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_posts",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_posts",
+    "column": "score",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_posts",
+    "column": "num_comments",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "reddit_posts",
+    "column": "subreddit",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "group_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "member_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "score_sentiment",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "score_misinformation",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "matched_terms",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "telegram_messages",
+    "column": "collection_periods",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "tiktok_comments",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "tiktok_comments",
+    "column": "video_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "tiktok_videos",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "tiktok_videos",
+    "column": "video_url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "twitter_tweets",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "twitter_tweets",
+    "column": "conversation_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "twitter_tweets",
+    "column": "group_name",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "twitter_tweets",
+    "column": "hashtags",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "platform",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "source_post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "source_comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "root_post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "post_key",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "root_post_key",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "parent_comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "parent_external_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "is_reply",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "depth",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "pred_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "pred_hate",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "hate_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "pred_category",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "category_probability",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "categories",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "category_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "binary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "alvo_identificado",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "evidencia_textual",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "justificativa_curta",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "inference_seconds",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "reused_from_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "analyzed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "published_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "collected_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "author",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "author_id",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "language",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "source_content_type",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "source_system",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "text_content",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "title",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "like_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "share_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "comment_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "retweet_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "reply_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "quote_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "view_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "engagement_total",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_bert_hate_results",
+    "column": "text_hash",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "source_post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "source_comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "root_post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "parent_comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "parent_external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "is_reply",
+    "type": "boolean"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "depth",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "pred_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "pred_hate",
+    "type": "smallint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "hate_probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "pred_category",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "category_probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "categories",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "alvo_identificado",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "evidencia_textual",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "justificativa_curta",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "inference_seconds",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "reused_from_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_results",
+    "column": "analyzed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "pred_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "pred_category",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gemma_hate_summary",
+    "column": "total",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "gemma_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "gemma_hate_probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "gemma_hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "gold_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "gold_hate_types",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "model_outcome",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "review_status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "review_note",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "reviewer_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "reviewer_code",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "reviewer_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "reviewed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "decision_status",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "human_review_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_gold_hate_dataset",
+    "column": "reused_duplicate_count",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "result_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "source_gemma_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "nli_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "hypotheses_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "config_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "primary_dimension",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "primary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "active_dimensions",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "dimension_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "construct_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "toxicity_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "toxicity_label",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "gemma_hate_probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "gemma_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "gemma_prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer3_results",
+    "column": "gemma_analyzed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "result_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "run_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "source_gemma_analysis_id",
+    "type": "bigint"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "platform",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "external_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "text_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "text_snapshot",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "nli_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "hypotheses_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "config_hash",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "primary_dimension",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "primary_score",
+    "type": "double precision"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "active_dimensions",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "dimension_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "construct_scores",
+    "type": "jsonb"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "created_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "content_kind",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "gemma_hate_probability",
+    "type": "numeric"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "gemma_model_name",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "gemma_prompt_version",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "v_radar_nli_layer4_results",
+    "column": "gemma_analyzed_at",
+    "type": "timestamp with time zone"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "group_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "member_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "score_sentiment",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "score_misinformation",
+    "type": "real"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "matched_terms",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "whatsapp_messages",
+    "column": "collection_periods",
+    "type": "ARRAY"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_comments",
+    "column": "comment_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_comments",
+    "column": "video_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "post_id",
+    "type": "integer"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "channel_id",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "channel_title",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "description",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "duration",
+    "type": "character varying"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "thumbnail_url",
+    "type": "text"
+  },
+  {
+    "schema": "public",
+    "table": "youtube_videos",
+    "column": "tags",
+    "type": "ARRAY"
+  }
+]

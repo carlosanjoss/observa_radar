@@ -1,0 +1,534 @@
+import { test, expect } from "@playwright/test";
+const user = {
+  id: "test-user",
+  name: "Pesquisadora de teste",
+  email: "fixture@example.invalid",
+  role: "RESEARCHER",
+  is_active: true,
+};
+// Fixtures exist only in intercepted test requests; never seed production.
+async function authenticated(page: any, admin = false) {
+  await page.route("**/api/**", async (route: any) => {
+    const path = new URL(route.request().url()).pathname;
+    let body: any = [];
+    if (path === "/api/auth/me")
+      body = { ...user, role: admin ? "ADMIN" : "RESEARCHER" };
+    if (path === "/api/dashboard") body = { analyses: 0, statuses: {} };
+    if (path === "/api/datasets")
+      body = [
+        {
+          id: "test-dataset",
+          display_name: "Dataset exclusivo de teste",
+          is_active: true,
+        },
+      ];
+    if (path.endsWith("/metadata"))
+      body = {
+        fields: ["id", "text", "platform", "created_at", "layer1", "layer2"],
+        values: {
+          platform: ["Plataforma de teste"],
+          layer1: [true, false],
+          layer2: ["racism", "sexism", "political"],
+        },
+        study_periods:[{id:'eleitoral_2026',label:'Período eleitoral de 2026',start_date:'2026-09-30',end_date:'2026-10-31'}],
+        capabilities: {
+          descriptive: { available: true },
+          network: { available: false, reason: "Relações indisponíveis" },
+        },
+      };
+    if (path === "/api/corpus/preview")
+      body = {
+        total: 2,
+        items: [
+          { id: "test-document", text: "Texto artificial exclusivo do teste" },
+        ],
+      };
+    if (path === "/api/corpus/units")
+      body = {
+        items: [
+          { id: "unit-a", label: "Referência A", text: "Texto artificial A" },
+          { id: "unit-b", label: "Referência B", text: "Texto artificial B" },
+          { id: "unit-c", label: "Referência C", text: "Texto artificial C" },
+        ],
+        has_more: false,
+      };
+    if (path === "/api/analyses" && route.request().method() === "POST")
+      body = { id: "test-run" };
+    if (path === "/api/analyses/test-run")
+      body = {
+        id: "test-run",
+        name: "Análise de teste",
+        analysis_type: "descriptive",
+        status: "completed",
+        document_count: 2,
+      };
+    if (path === "/api/analyses/test-run/results")
+      body = { counts: { platform: { teste: 2 } } };
+    if (path === "/api/admin/users") body = [{ ...user, role: "RESEARCHER" }];
+    await route.fulfill({ json: body });
+  });
+}
+test("login mostra erro e não autentica sem sessão", async ({ page }) => {
+  await page.route("**/api/**", (r) =>
+    r.fulfill({ status: 401, json: { detail: "E-mail ou senha inválidos." } }),
+  );
+  await page.goto("/login");
+  await expect(
+    page.getByRole("heading", { name: "Bem-vindo ao Radar" }),
+  ).toBeVisible();
+  await page.getByLabel("E-mail institucional").fill("fixture@example.invalid");
+  await page.getByLabel("Senha", { exact: true }).fill("invalid-fixture");
+  await page.getByRole("button", { name: "Entrar na plataforma" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "E-mail ou senha inválidos.",
+  );
+  await page.screenshot({ path: "test-results/login.png", fullPage: true });
+});
+test("pesquisador define corpus e executa análise", async ({ page }) => {
+  await authenticated(page);
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("heading", { name: "Olá, Pesquisadora!" }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/dashboard.png", fullPage: true });
+  await page
+    .getByRole("link", { name: "Nova análise", exact: true })
+    .first()
+    .click();
+  await page
+    .getByLabel("Dataset", { exact: true })
+    .selectOption("test-dataset");
+  await page.getByLabel("Data inicial").fill("2026-01-01");
+  await page
+    .getByText("3. Filtros opcionais · plataformas, categorias e palavras", {
+      exact: true,
+    })
+    .click();
+  await page.getByLabel("Camada 1 · Classificação").selectOption("false");
+  await page.getByRole("checkbox", { name: "Racismo", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Sexismo", exact: true }).check();
+  const req = page.waitForRequest((r) =>
+    r.url().endsWith("/api/corpus/preview"),
+  );
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  expect((await req).postDataJSON().filters).toEqual({
+    start_date: "2026-01-01",
+    layer1: false,
+    layer2: ["racism", "sexism"],
+  });
+  await expect(page.getByText("2 documentos encontrados")).toBeVisible();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Análise de sentimento/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Extração de entidades/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Rede de interação social/ }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByLabel("Nome da análise").fill("Análise de teste");
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(
+    page.getByText("Revise sua análise", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Editar recorte", exact: true })
+    .click();
+  await expect(page.getByLabel("Data inicial")).toHaveValue("2026-01-01");
+  await expect(
+    page.getByRole("checkbox", { name: "Sexismo", exact: true }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole("heading", { name: "Defina seu corpus" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(page.getByLabel("Nome da análise")).toHaveValue(
+    "Análise de teste",
+  );
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Executar análise" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Análise de teste" }),
+  ).toBeVisible();
+});
+test('atalho eleitoral aplica as duas datas inclusivas ao recorte',async({page})=>{
+  await authenticated(page);
+  await page.goto('/analyses/new');
+  await page.getByLabel('Dataset',{exact:true}).selectOption('test-dataset');
+  await page.getByRole('button',{name:'Usar Período eleitoral de 2026: 30/09/2026 a 31/10/2026'}).click();
+  await expect(page.getByLabel('Data inicial')).toHaveValue('2026-09-30');
+  await expect(page.getByLabel('Data final')).toHaveValue('2026-10-31');
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/corpus/preview'));
+  await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+  expect((await request).postDataJSON().filters).toMatchObject({start_date:'2026-09-30',end_date:'2026-10-31'});
+});
+test('Wordscores aceita grupos filtrados e mostra ajuda contextual',async({page})=>{
+  await authenticated(page);
+  await page.goto('/analyses/new');
+  await page.getByLabel('Dataset',{exact:true}).selectOption('test-dataset');
+  await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+  await expect(page.getByText('2 documentos encontrados')).toBeVisible();
+  await page.getByRole('button',{name:'Próximo',exact:true}).click();
+  await page.getByRole('button',{name:/Posicionamento de textos/}).click();
+  await page.getByRole('button',{name:'Próximo',exact:true}).click();
+  const summary=page.getByRole('complementary',{name:'Resumo do recorte e ajuda dos parâmetros'});
+  await expect(summary).toContainText('2 no recorte');
+  await page.getByLabel('Nome da análise').focus();
+  await expect(summary).toContainText('Identifica a análise na lista');
+  await page.getByLabel('Plataforma do grupo').selectOption('Plataforma de teste');
+  await page.getByLabel('Posição do grupo').fill('-1');
+  await page.getByRole('button',{name:'Adicionar grupo'}).click();
+  await page.getByLabel('Categoria do grupo').selectOption('racism');
+  await page.getByLabel('Posição do grupo').fill('1');
+  await page.getByRole('button',{name:'Adicionar grupo'}).click();
+  await expect(summary).toContainText('2 grupos de referência');
+  await page.screenshot({path:'test-results/wordscores-groups.png',fullPage:true});
+  await page.getByRole('button',{name:'Próximo',exact:true}).click();
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/analyses')&&r.method()==='POST');
+  await page.getByRole('button',{name:'Executar análise'}).click();
+  const sent=(await request).postDataJSON();
+  expect(sent.parameters.reference_groups).toHaveLength(2);
+  expect(sent.parameters.reference_groups[0]).toMatchObject({platform:'Plataforma de teste',position:-1});
+  expect(sent.parameters.reference_groups[1]).toMatchObject({layer2:'racism',position:1});
+});
+test("Camada 2 permite remover filtros e escolher todos os tipos", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.goto("/analyses/new");
+  await page
+    .getByLabel("Dataset", { exact: true })
+    .selectOption("test-dataset");
+  await page
+    .getByText("3. Filtros opcionais · plataformas, categorias e palavras", {
+      exact: true,
+    })
+    .click();
+  await page.getByRole("checkbox", { name: "Racismo", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Ódio político", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Racismo", exact: true }).uncheck();
+  await expect(
+    page.getByRole("checkbox", { name: "Ódio político", exact: true }),
+  ).toBeChecked();
+  await page
+    .getByRole("button", { name: "Todos os tipos", exact: true })
+    .click();
+  await expect(
+    page.getByRole("checkbox", { name: "Ódio político", exact: true }),
+  ).not.toBeChecked();
+  const req = page.waitForRequest((r) =>
+    r.url().endsWith("/api/corpus/preview"),
+  );
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  expect((await req).postDataJSON().filters).toEqual({});
+});
+test('Camada 2 pode excluir textos com categorias adicionais',async({page})=>{
+  await authenticated(page);
+  await page.goto('/analyses/new');
+  await page.getByLabel('Dataset',{exact:true}).selectOption('test-dataset');
+  await page.getByText('3. Filtros opcionais · plataformas, categorias e palavras',{exact:true}).click();
+  await page.getByRole('checkbox',{name:'Racismo',exact:true}).check();
+  await page.getByRole('checkbox',{name:'Somente textos sem outros tipos de preconceito'}).check();
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/corpus/preview'));
+  await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+  expect((await request).postDataJSON().filters).toMatchObject({layer2:['racism'],layer2_exclusive:true});
+  await page.getByRole('checkbox',{name:'Racismo',exact:true}).uncheck();
+  await expect(page.getByRole('checkbox',{name:'Somente textos sem outros tipos de preconceito'})).toHaveCount(0);
+});
+test("área administrativa é negada ao pesquisador", async ({ page }) => {
+  await authenticated(page);
+  await page.goto("/admin/users");
+  await expect(page.getByRole("status")).toContainText("Acesso restrito");
+});
+test("administrador vê gestão de usuários e formulário", async ({ page }) => {
+  await authenticated(page, true);
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: "Novo usuário" }).click();
+  await expect(page.getByLabel("Senha inicial")).toHaveAttribute(
+    "minlength",
+    "12",
+  );
+  await expect(
+    page.getByRole("button", { name: "Criar usuário" }),
+  ).toBeVisible();
+});
+
+test("Wordscores recebe referências visuais e stopwords sem JSON", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.goto("/analyses/new");
+  await page
+    .getByLabel("Dataset", { exact: true })
+    .selectOption("test-dataset");
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: /Posicionamento de textos/ }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Próximo", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByLabel("Unidade de referência", { exact: true })
+    .selectOption("unit-a");
+  await page.getByLabel("Posição da referência").fill("-1");
+  await page.getByRole("button", { name: "Adicionar referência" }).click();
+  await page
+    .getByLabel("Unidade de referência", { exact: true })
+    .selectOption("unit-b");
+  await page.getByLabel("Posição da referência").fill("1");
+  await page.getByRole("button", { name: "Adicionar referência" }).click();
+  await page.getByPlaceholder("Adicionar palavra").fill("palavraexcluida");
+  await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  const req = page.waitForRequest(
+    (r) => r.url().endsWith("/api/analyses") && r.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Executar análise" }).click();
+  const payload = (await req).postDataJSON();
+  expect(payload.parameters.references).toEqual({ "unit-a": -1, "unit-b": 1 });
+  expect(payload.stopwords).toContain("palavraexcluida");
+  expect(payload.parameters.unit_identity).toBe("platform_author");
+});
+
+test("Wordfish escolhe orientação sem escrever identificadores", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.goto("/analyses/new");
+  await page
+    .getByLabel("Dataset", { exact: true })
+    .selectOption("test-dataset");
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: /Posicionamento de textos/ }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByLabel("Método de posicionamento").selectOption("wordfish");
+  await page.getByLabel("Unidade do extremo inicial").selectOption("unit-a");
+  await page.getByLabel("Unidade do extremo final").selectOption("unit-a");
+  await expect(
+    page.getByRole("button", { name: "Próximo", exact: true }),
+  ).toBeDisabled();
+  await page.getByLabel("Unidade do extremo final").selectOption("unit-b");
+  await expect(
+    page.getByRole("button", { name: "Próximo", exact: true }),
+  ).toBeEnabled();
+});
+
+test("textos de tópico têm paginação independente do corpus", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.route("**/api/analyses/topic-run**", async (route) => {
+    const url = new URL(route.request().url());
+    let body: any = {
+      id: "topic-run",
+      name: "Validação de teste",
+      analysis_type: "lda",
+      status: "completed",
+      document_count: 21,
+      validations: [],
+    };
+    if (url.pathname.endsWith("/results"))
+      body = {
+        topics: [{ id: 0, count: 21, terms: [{ term: "teste", weight: 1 }] }],
+      };
+    else if (url.pathname.includes("/topics/0/documents"))
+      body = {
+        total: 21,
+        items: [
+          {
+            id:
+              url.searchParams.get("page") === "2"
+                ? "topic-second"
+                : "topic-first",
+            text:
+              url.searchParams.get("page") === "2"
+                ? "Texto da segunda página"
+                : "Texto da primeira página",
+          },
+        ],
+      };
+    else if (url.pathname.endsWith("/documents"))
+      body = {
+        total: 21,
+        items: [{ id: "corpus", text: "Texto geral do corpus" }],
+      };
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/analyses/topic-run");
+  await page.getByRole("button", { name: "Tópicos", exact: true }).click();
+  await page.getByRole("button", { name: "Tópico 0", exact: true }).click();
+  await expect(
+    page.getByText("Texto da primeira página", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Próxima", exact: true }).click();
+  await expect(
+    page.getByText("Texto da segunda página", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Textos", exact: true }).click();
+  await expect(
+    page.getByText("Texto geral do corpus", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Validação", exact: true }).click();
+  await expect(
+    page.getByText("Texto da segunda página", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Texto geral do corpus", { exact: true }),
+  ).toHaveCount(0);
+});
+
+test("busca por método, filtro de status e recuperação de busca vazia", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.route("**/api/analyses?*", (r) => {
+    const p = new URL(r.request().url()).searchParams;
+    let items = [
+      {
+        id: "one",
+        name: "Pesquisa A",
+        analysis_type: "network",
+        status: "completed",
+      },
+      {
+        id: "two",
+        name: "Pesquisa B",
+        analysis_type: "descriptive",
+        status: "failed",
+      },
+    ];
+    if (p.get("search") === "rede")
+      items = items.filter((i) => i.analysis_type === "network");
+    if (p.get("status"))
+      items = items.filter((i) => i.status === p.get("status"));
+    return r.fulfill({ json: { items, total: items.length } });
+  });
+  await page.goto("/analyses");
+  await page.getByLabel("Buscar em todas as análises").fill("rede");
+  await expect(page.getByRole("link", { name: /Pesquisa A/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Pesquisa B/ })).toHaveCount(0);
+  await page
+    .getByLabel("Filtrar por status", { exact: true })
+    .selectOption("failed");
+  await expect(
+    page.getByText("Nenhuma análise corresponde aos filtros"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Limpar busca e filtros" }).click();
+  await expect(page.getByRole("link", { name: /Pesquisa B/ })).toBeVisible();
+  await page.getByRole("checkbox",{name:"Comparar Pesquisa A",exact:true}).check();
+  await page.getByRole("checkbox",{name:"Comparar Pesquisa B",exact:true}).check();
+  await expect(page.getByRole("link",{name:"Comparar selecionadas"})).toHaveAttribute("href","/compare?ids=one,two");
+});
+
+test("rascunho recupera filtros e nome sem reutilizar prévia antiga", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.goto("/analyses/new");
+  await page
+    .getByLabel("Dataset", { exact: true })
+    .selectOption("test-dataset");
+  await page.getByLabel("Data inicial").fill("2026-03-01");
+  await page
+    .getByText("3. Filtros opcionais · plataformas, categorias e palavras", {
+      exact: true,
+    })
+    .click();
+  await page.getByRole("checkbox", { name: "Racismo", exact: true }).check();
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByLabel("Nome da análise").fill("Rascunho recuperável");
+  await page.reload();
+  await page.getByRole("button", { name: "Retomar rascunho" }).click();
+  await expect(page.getByLabel("Data inicial")).toHaveValue("2026-03-01");
+  await expect(
+    page.getByRole("checkbox", { name: "Racismo", exact: true }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole("button", { name: "Próximo", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(page.getByLabel("Nome da análise")).toHaveValue(
+    "Rascunho recuperável",
+  );
+  await page.getByRole("button", { name: "Descartar rascunho" }).click();
+  await expect(page.getByLabel("Dataset", { exact: true })).toHaveValue("");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Retomar rascunho" }),
+  ).toHaveCount(0);
+});
+
+test("nome sugerido é editável e enviado quando nome fica vazio", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.goto("/analyses/new");
+  await page
+    .getByLabel("Dataset", { exact: true })
+    .selectOption("test-dataset");
+  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Usar nome sugerido" }).click();
+  await expect(page.getByLabel("Nome da análise")).toHaveValue(
+    /Análise descritiva/,
+  );
+  await page.getByLabel("Nome da análise").fill("");
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  const req = page.waitForRequest(
+    (r) => r.url().endsWith("/api/analyses") && r.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Executar análise" }).click();
+  expect((await req).postDataJSON().name).toContain("Análise descritiva");
+  await expect(page).toHaveURL(/\/analyses\/test-run$/);
+  expect(
+    await page.evaluate(() => localStorage.getItem("radar:draft:v1:test-user")),
+  ).toBeNull();
+});
+
+test("início atualizado e navegação móvel com fechamento por Escape", async ({
+  page,
+}) => {
+  await authenticated(page);
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("heading", { name: "Suas bases de pesquisa" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "O que você quer investigar?" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/dashboard-redesign-desktop.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Abrir menu", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Abrir menu", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Base de dados", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Abrir menu", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/dashboard-redesign-mobile.png",
+    fullPage: true,
+  });
+});

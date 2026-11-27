@@ -1,0 +1,35 @@
+import {chromium} from '@playwright/test';
+import {mkdir} from 'node:fs/promises';
+const password=process.env.RADAR_TEST_PASSWORD;
+if(!password)throw new Error('Configure RADAR_TEST_PASSWORD apenas no ambiente da sessão para testar o login real.');
+const browser=await chromium.launch();
+const page=await browser.newPage({viewport:{width:1440,height:1000}});
+const failures=[];page.on('pageerror',e=>failures.push(e.name));
+try{
+ await page.goto('http://localhost:3000/login');
+ await page.getByLabel('E-mail institucional').fill('admin@admin.com.br');
+ await page.getByLabel('Senha',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Entrar na plataforma'}).click();
+ await page.getByRole('heading',{name:'Olá, Admin!'}).waitFor();
+ await mkdir('test-results',{recursive:true});
+ await page.screenshot({path:'test-results/live-dashboard.png',fullPage:true});
+ await page.getByRole('link',{name:'Nova análise',exact:true}).first().click();
+ const dataset=page.getByLabel('Dataset',{exact:true});
+ await dataset.locator('option').nth(1).waitFor({state:'attached'});
+ await dataset.selectOption({index:1});
+ const category=page.getByRole('group',{name:'Camada 2 · Tipos de preconceito'}).getByRole('checkbox').first();
+ await category.waitFor({timeout:45000});
+ await category.check();
+ await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+ await page.getByText(/documentos encontrados/).waitFor({timeout:45000});
+ await page.getByRole('button',{name:'Próximo',exact:true}).click();
+ await page.getByRole('button',{name:/Exploração lexical/}).click();
+ await page.getByRole('button',{name:'Próximo',exact:true}).click();
+ await page.getByLabel('Nome da análise').fill('Inspeção de interface — sem execução');
+ await page.getByRole('button',{name:'Próximo',exact:true}).click();
+ await page.getByRole('heading',{name:'Revise sua análise'}).waitFor();
+ await page.goto('http://localhost:3000/admin/users');
+ await page.getByRole('button',{name:'Admin',exact:true}).waitFor();
+ if(failures.length)throw new Error('Browser runtime errors: '+failures.join(','));
+ console.log('Live browser PASS: actual admin login, dashboard, array category filter, corpus preview, lexical wizard review, admin users; no analysis submitted.');
+}finally{await browser.close()}

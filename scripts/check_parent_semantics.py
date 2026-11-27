@@ -1,0 +1,8 @@
+from app.datasets.adapter import source_engine
+from sqlalchemy import text
+queries={
+'parent_id_semantics':'''WITH s AS (SELECT original_id,parent_id,parent_external_id,post_external_id,platform FROM public.analise_bert_full WHERE parent_id IS NOT NULL ORDER BY bert_row_id LIMIT 20000) SELECT count(*) AS total,count(*) FILTER (WHERE s.parent_external_id IS NOT NULL) AS explicit_parent,count(*) FILTER (WHERE p.platform=s.platform) AS source_same_platform,count(*) FILTER (WHERE p.external_id=COALESCE(NULLIF(s.parent_external_id,''),s.post_external_id) AND p.platform=s.platform) AS source_expected,count(*) FILTER (WHERE b.external_id=COALESCE(NULLIF(s.parent_external_id,''),s.post_external_id) AND b.platform=s.platform) AS bert_expected,count(*) FILTER (WHERE s.parent_external_id IS NOT NULL AND p.external_id<>s.parent_external_id) AS source_parent_conflict FROM s LEFT JOIN public.analise_bert_fonte p ON p.id=s.parent_id LEFT JOIN public.analise_bert_full b ON b.bert_row_id=s.parent_id''',
+'native_author_coverage':'''WITH s AS (SELECT kind,source_id,platform,external_id FROM public.analise_bert_fonte ORDER BY id LIMIT 20000) SELECT s.kind,count(*) AS total,count(*) FILTER (WHERE NULLIF(COALESCE(p.author_id,c.author_id),'') IS NOT NULL) AS author_ids,count(*) FILTER (WHERE COALESCE(p.external_id,c.external_id)=s.external_id AND COALESCE(p.platform,c.platform)=s.platform) AS native_match FROM s LEFT JOIN public.posts p ON s.kind='post' AND p.id=s.source_id LEFT JOIN public.comments c ON s.kind='comment' AND c.id=s.source_id GROUP BY s.kind'''
+}
+for name,sql in queries.items():
+    with source_engine().connect() as c:print(name,[dict(r) for r in c.execute(text(sql)).mappings()])

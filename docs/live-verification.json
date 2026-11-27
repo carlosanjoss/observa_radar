@@ -1,0 +1,15 @@
+{
+  "analysis_id": "29b594ab-4b10-4965-b7e6-3a129a7c4b35",
+  "source_total": 408227,
+  "tested_documents": 3,
+  "status": "completed",
+  "observed_platforms": [
+    "facebook",
+    "instagram",
+    "reddit",
+    "tiktok",
+    "twitter",
+    "youtube"
+  ],
+  "source_unchanged": true
+}

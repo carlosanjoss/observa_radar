@@ -1,0 +1,885 @@
+"use client";
+import {
+  useEffect,
+  useState,
+  useCallback,
+  useId,
+  cloneElement,
+  isValidElement,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Radar as RadarIcon,
+  House,
+  Plus,
+  ChartNoAxesCombined,
+  Database,
+  Activity,
+  BookOpen,
+  ShieldCheck,
+  ArrowRight,
+  ArrowLeft,
+  Search,
+  ChevronDown,
+  LogOut,
+  Settings2,
+  Users,
+  Layers3,
+  Clock3,
+  Check,
+  Loader2,
+  AlertCircle,
+  FileText,
+  Network,
+  Quote,
+  ScanText,
+  SlidersHorizontal,
+  FlaskConical,
+  Download,
+  Play,
+  RefreshCw,
+  X,
+  CheckCircle2,
+} from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
+import { api, post, list, ApiError } from "@/lib/api";
+import { Button } from "./ui/button";
+import ResultCharts from "./result-charts";
+import ResetPassword from "./reset-password";
+import ExportMenu from "./export-menu";
+import DocumentList from "./document-list";
+import CorpusSummary from "./corpus-summary";
+import { ResearchTools } from './projects';
+import TopicReview from './topic-review';
+import { loadAccountState, saveAccountState } from '@/lib/account-state';
+import type { ExploreSelection } from "./result-charts";
+import { methodNames, dimensionNames, formatNumber } from "@/lib/result-export";
+import {
+  User,
+  methods,
+  labels,
+  parameterDefaults,
+  defaultStopwords,
+  date,
+  Empty,
+  Notice,
+  Status,
+  Field,
+  Logo,
+  Heading,
+  Pagination,
+  DataTable,
+  ResultBlocks,
+} from "./shared";
+export function AnalysisList({ admin = false }: { admin?: boolean }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [error, setError] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [methodFilter, setMethodFilter] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    const query = new URLSearchParams({
+      page: String(page),
+      include_total: "true",
+      search: q,
+      status: statusFilter,
+      method: methodFilter,
+    });
+    if (start) query.set("start", start);
+    if (end) query.set("end", end);
+    const timer = setTimeout(
+      () =>
+        api((admin ? "/admin/analyses" : "/analyses") + "?" + query)
+          .then((v) => {
+            if (active) {
+              setRows(list(v));
+              setTotal(v.total ?? list(v).length);
+            }
+          })
+          .catch((e) => {
+            if (active) setError(e.message);
+          })
+          .finally(() => {
+            if (active) setLoading(false);
+          }),
+      250,
+    );
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [admin, page, q, statusFilter, methodFilter, start, end]);
+  const visibleRows = rows;
+  const hasFilters = !!(q || statusFilter || methodFilter || start || end);
+  function clearFilters() {
+    setQ("");
+    setStatusFilter("");
+    setMethodFilter("");
+    setStart("");
+    setEnd("");
+    setPage(1);
+  }
+  return (
+    <>
+      <Heading
+        title={admin ? "Todas as análises" : "Minhas análises"}
+        text="Execuções, resultados e decisões metodológicas em um só lugar."
+      />
+      <div className="toolbar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            aria-label="Buscar em todas as análises"
+            placeholder="Buscar nome ou método em todo o histórico"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <select
+          aria-label="Filtrar por status"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Todos os status</option>
+          <option value="completed">Concluídas</option>
+          <option value="running">Em execução</option>
+          <option value="queued">Na fila</option>
+          <option value="failed">Com falha</option>
+          <option value="cancelled">Canceladas</option>
+        </select>
+        <Button asChild>
+          <Link href="/analyses/new">
+            <Plus size={16} />
+            Nova análise
+          </Link>
+        </Button>
+      </div>
+      <div className="history-filters">
+        <label>
+          Método
+          <select
+            value={methodFilter}
+            onChange={(e) => {
+              setMethodFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Todos os métodos</option>
+            {Object.entries(methodNames)
+              .filter(([key]) => !["sentiment", "ner"].includes(key))
+              .map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          Criada a partir de
+          <input
+            type="date"
+            value={start}
+            onChange={(e) => {
+              setStart(e.target.value);
+              setPage(1);
+            }}
+          />
+        </label>
+        <label>
+          Criada até
+          <input
+            type="date"
+            value={end}
+            min={start}
+            onChange={(e) => {
+              setEnd(e.target.value);
+              setPage(1);
+            }}
+          />
+        </label>
+        {hasFilters && (
+          <Button variant="outline" onClick={clearFilters}>
+            Limpar busca e filtros
+          </Button>
+        )}
+      </div>
+      <div className="comparison-tray">
+        <span>
+          Selecione duas análises para comparar ({selected.length}/2).
+        </span>
+        {selected.length === 2 && (
+          <Button asChild>
+            <Link
+              href={
+                "/compare?ids=" + selected.map(encodeURIComponent).join(",")
+              }
+            >
+              Comparar selecionadas
+            </Link>
+          </Button>
+        )}
+        {!!selected.length && (
+          <button className="text-button" onClick={() => setSelected([])}>
+            Limpar seleção
+          </button>
+        )}
+      </div>
+      {error && <Notice>{error}</Notice>}
+      <p className="list-feedback" role="status">
+        {loading
+          ? "Carregando análises…"
+          : error
+            ? "Não foi possível carregar esta página."
+            : `${total} análises encontradas · página ${page} de ${Math.max(1, Math.ceil(total / 20))}`}
+      </p>
+      <section className="panel analysis-list-panel" aria-busy={loading}>
+        {loading ? (
+          <p className="ux-loading">Buscando execuções e resultados…</p>
+        ) : error ? (
+          <p className="ux-loading">
+            Recarregue a página para tentar novamente.
+          </p>
+        ) : visibleRows.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Análise</th>
+                <th>Comparar</th>
+                <th>Método</th>
+                <th>Documentos</th>
+                <th>Data</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <Link href={"/analyses/" + r.id}>
+                      {r.name || "Análise sem nome"}
+                      <small className="analysis-open">
+                        {r.status === "completed"
+                          ? "Ver resultados →"
+                          : "Acompanhar execução →"}
+                      </small>
+                    </Link>
+                  </td>
+                  <td data-label="Comparar">
+                    <input
+                      type="checkbox"
+                      aria-label={"Comparar " + (r.name || r.id)}
+                      checked={selected.includes(r.id)}
+                      disabled={
+                        !selected.includes(r.id) && selected.length >= 2
+                      }
+                      onChange={(e) =>
+                        setSelected(
+                          e.target.checked
+                            ? [...selected, r.id]
+                            : selected.filter((id) => id !== r.id),
+                        )
+                      }
+                    />
+                  </td>
+                  <td data-label="Método">
+                    {methodNames[r.analysis_type] || r.analysis_type}
+                  </td>
+                  <td data-label="Documentos">{r.document_count ?? "—"}</td>
+                  <td data-label="Data">{date(r.created_at)}</td>
+                  <td data-label="Status">
+                    <Status value={r.status} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="list-empty">
+            <Empty
+              title={
+                hasFilters
+                  ? "Nenhuma análise corresponde aos filtros"
+                  : "Você ainda não tem análises nesta página"
+              }
+              text={
+                hasFilters
+                  ? "Tente outro nome, método, período ou status. A busca considera todo o histórico autorizado."
+                  : "Crie uma análise para consultar seus resultados aqui."
+              }
+            />
+          </div>
+        )}
+      </section>
+      {!loading && !error && (
+        <Pagination page={page} setPage={setPage} next={page * 20 < total} />
+      )}
+    </>
+  );
+}
+
+export function Results({ id, user }: { id: string; user: User }) {
+  const [ignoredTerm,setIgnoredTerm]=useState("");
+  const [rerunBusy,setRerunBusy]=useState(false);
+  const [view,setView]=useState<any>({});
+  const [viewReady,setViewReady]=useState(false);
+  const [viewMessage,setViewMessage]=useState('');
+  useEffect(()=>{let active=true;loadAccountState('view:'+id).then(v=>{if(active)setView(v||{});}).catch(()=>{if(active)setViewMessage('Não foi possível recuperar a visualização salva.');}).finally(()=>{if(active)setViewReady(true);});return()=>{active=false;};},[id]);
+  const [run, setRun] = useState<any>(null);
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState("Visão geral");
+  const [docs, setDocs] = useState<any[]>([]);
+  const [docsPage, setDocsPage] = useState(1);
+  const [docsOrder,setDocsOrder]=useState('source');
+  const [docsTotal, setDocsTotal] = useState(0);
+  const [selection, setSelection] = useState<ExploreSelection | null>(null);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [docsError, setDocsError] = useState("");
+  const [topic, setTopic] = useState<any>(null);
+  const [topicDocs, setTopicDocs] = useState<any[]>([]);
+  const [topicPage, setTopicPage] = useState(1);
+  const [topicTotal, setTopicTotal] = useState(0);
+  const [topicLoading, setTopicLoading] = useState(false);
+  const [label, setLabel] = useState("");
+  const [interpretation, setInterpretation] = useState("");
+  const [message, setMessage] = useState("");
+  const router = useRouter();
+  const refresh = useCallback(
+    () =>
+      api("/analyses/" + id)
+        .then(setRun)
+        .catch((e) => setError(e.message)),
+    [id],
+  );
+  useEffect(() => {
+    if (run && !["queued", "running"].includes(run.status)) return;
+    refresh();
+    const t = setInterval(refresh, 4000);
+    return () => clearInterval(t);
+  }, [refresh, run?.status]);
+  useEffect(() => {
+    if (run?.status === "completed")
+      api("/analyses/" + id + "/results")
+        .then(setResult)
+        .catch((e) => setError(e.message));
+  }, [id, run?.status]);
+  useEffect(() => {
+    if (tab !== "Textos") return;
+    let active = true;
+    setDocsLoading(true);
+    setDocsError("");
+    setDocs([]);
+    const query = new URLSearchParams({
+      page: String(docsPage),
+      page_size: "20",
+    });
+    if(selection?.dimension!=="topic")query.set("order",docsOrder);
+    if (selection && selection.dimension !== "topic") {
+      query.set("dimension", selection.dimension);
+      query.set("value", selection.value);
+    }
+    const path =
+      selection?.dimension === "topic"
+        ? `/topics/${encodeURIComponent(selection.value)}/documents`
+        : "/documents";
+    api("/analyses/" + id + path + "?" + query)
+      .then((d) => {
+        if (!active) return;
+        setDocs(list(d));
+        setDocsTotal(d.total || 0);
+      })
+      .catch((e) => {
+        if (active) setDocsError(e.message);
+      })
+      .finally(() => {
+        if (active) setDocsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, id, docsPage, selection, docsOrder]);
+  useEffect(() => {
+    if (!topic) return;
+    let active = true;
+    setTopicLoading(true);
+    setTopicDocs([]);
+    api(
+      `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/documents?page=${topicPage}&page_size=20`,
+    )
+      .then((r) => {
+        if (active) {
+          setTopicDocs(list(r));
+          setTopicTotal(r.total || 0);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setTopicLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, topic, topicPage]);
+  if (!run)
+    return (
+      <>{error ? <Notice>{error}</Notice> : <Loader2 className="spin" />}</>
+    );
+  const data = result?.result || result?.data || result || {};
+  data.analysis_id = id;
+  const topics = data.topics || [];
+  async function selectTopic(t: any) {
+    setTopic(t);
+    setTopicPage(1);
+    setTopicTotal(0);
+    setMessage("");
+    setLabel("");
+    setInterpretation("");
+  }
+  return (
+    <>
+      <Link className="back-to-analyses" href="/analyses">
+        <ArrowLeft size={16} /> Voltar às minhas análises
+      </Link>
+      <div className="page-heading results-heading">
+        <div>
+          <span className="eyebrow">RESULTADOS DA ANÁLISE</span>
+          <h1>{run.name || run.analysis_type}</h1>
+          <p>
+            {methodNames[run.analysis_type] || run.analysis_type} ·{" "}
+            {date(run.created_at)}
+          </p>
+        </div>
+        <div className="inline">
+          <Button
+            variant="outline"
+            onClick={async () => {
+              try {
+                const r = await post("/analyses/" + id + "/reproduce");
+                router.push("/analyses/" + r.id);
+              } catch (e: any) {
+                setError(e.message);
+              }
+            }}
+          >
+            <RefreshCw size={15} />
+            Reproduzir
+          </Button>
+          {run.status === "completed" && result && (
+            <Button variant="outline" disabled={!viewReady} onClick={async()=>{try{await saveAccountState('view:'+id,view);setViewMessage('Visualização salva na sua conta.');}catch(e:any){setViewMessage(e.message);}}}>Salvar visualização</Button>
+          )}
+          {run.status === "completed" && result && (
+            <ExportMenu
+              run={run}
+              data={data}
+              onCharts={() => setTab("Visão geral")}
+            />
+          )}
+          {run.status === 'completed' && run.execution?.snapshot_id && <Link className="button" href={'/analyses/new?from='+encodeURIComponent(id)}>Fazer outra análise com este recorte</Link>}
+          {run.status === 'completed' && run.execution?.snapshot_id && <Link className="button" href={'/studies/'+encodeURIComponent(id)}>Finalizar estudo</Link>}
+        </div>
+      </div>
+      {error && <Notice>{error}</Notice>}
+      {viewMessage && <p role="status">{viewMessage}</p>}
+      <CorpusSummary run={run} />
+      <div className="stats-grid result-stats">
+        <div className="stat-card">
+          <span>Status</span>
+          <Status value={run.status} />
+        </div>
+        <div className="stat-card">
+          <span>Documentos</span>
+          <strong>
+            {run.document_count != null
+              ? formatNumber(run.document_count)
+              : "—"}
+          </strong>
+        </div>
+        <div className="stat-card">
+          <span>
+            {data.directed
+              ? "Perfis na rede"
+              : topics.length
+                ? "Tópicos encontrados"
+                : data.terms
+                  ? "Termos encontrados"
+                  : "Método"}
+          </span>
+          <strong className="small-value">
+            {data.directed
+              ? formatNumber(data.nodes?.length || 0)
+              : topics.length
+                ? formatNumber(topics.length)
+                : data.terms
+                  ? formatNumber(data.terms.length)
+                  : methodNames[run.analysis_type] || run.analysis_type}
+          </strong>
+        </div>
+        <div className="stat-card">
+          <span>Duração</span>
+          <strong>
+            {run.duration != null ? run.duration.toFixed(1) + " s" : "—"}
+          </strong>
+        </div>
+      </div>
+      {["queued", "running"].includes(run.status) && (
+        <div className="panel processing">
+          <Loader2 className="spin" />
+          <h2>
+            {run.status === "queued"
+              ? "Sua análise está na fila"
+              : "Processando seu corpus"}
+          </h2>
+          <p>
+            Você pode sair desta página. O processamento continua em segundo
+            plano.
+          </p>
+          <p role="status">{run.execution?.stage || 'Aguardando processamento'}</p>
+          <dl className="execution-metrics"><div><dt>Documentos na etapa</dt><dd>{formatNumber(run.execution?.metrics?.processed_documents||0)}</dd></div><div><dt>Velocidade da etapa</dt><dd>{run.execution?.metrics?.documents_per_second!=null?formatNumber(run.execution.metrics.documents_per_second)+' docs/s':'Calculando…'}</dd></div><div><dt>Tempo decorrido</dt><dd>{formatNumber(run.execution?.metrics?.elapsed_seconds||0)} s</dd></div><div><dt>Pico de memória do cálculo</dt><dd>{run.execution?.metrics?.peak_memory_mb!=null?formatNumber(run.execution.metrics.peak_memory_mb)+' MiB':'Aguardando cálculo'}</dd></div></dl>
+          <progress aria-label="Etapas da execução" max={100} value={run.progress || 0}/>
+          <small>Progresso por etapas; não representa estimativa de tempo restante.</small>
+          {Date.now()-new Date(run.execution?.heartbeat_at||run.started_at||run.created_at).getTime()>600000 && <Button variant="outline" onClick={async()=>{try{const r=await post(`/analyses/${id}/recover`);router.push('/analyses/'+r.id);}catch(e:any){setError(e.message);}}}>Recuperar execução sem atualização</Button>}
+          <Button
+            variant="outline"
+            onClick={async () => {
+              try { await post("/analyses/" + id + "/cancel"); refresh(); } catch(e:any) {setError(e.message);}
+            }}
+          >
+            Cancelar execução
+          </Button>
+        </div>
+      )}
+      {run.status === "failed" && (
+        <Notice>
+          {run.error ||
+            "Não foi possível concluir a análise. Consulte o administrador."}
+        </Notice>
+      )}
+      {['failed','cancelled'].includes(run.status) && <Button onClick={async()=>{try {const r=await post(`/analyses/${id}/retry`);router.push('/analyses/'+r.id);}catch(e:any){setError(e.message);}}}>Tentar novamente em uma nova execução</Button>}
+      {run.status==='failed'&&<div className="failure-guidance"><p>Tentar novamente mantém os parâmetros e o corpus preservado. Se a falha estiver relacionada ao vocabulário, às referências ou à orientação, revise essas escolhas antes de executar de novo.</p><Link href="/analyses/new">Criar análise com outro recorte ou parâmetros →</Link></div>}
+      <div className="tabs result-tabs">
+        {[
+          "Visão geral",
+          ...(topics.length ? ["Tópicos", "Validação"] : []),
+          "Textos",
+          "Configuração",
+          "Metodologia",
+          "Anotações e projeto",
+        ].map((t) => (
+          <button
+            key={t}
+            aria-pressed={tab === t}
+            className={tab === t ? "active" : ""}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <section
+        className={
+          tab === "Visão geral"
+            ? "result-panel result-overview"
+            : "panel result-panel"
+        }
+      >
+        {tab === 'Anotações e projeto' ? <ResearchTools id={id}/> : tab === "Configuração" ? (
+          <>
+            <h2>Registro da execução</h2>
+            <div className="configuration-grid">
+              {[
+                ["Filtros do corpus", run.filters],
+                ["Parâmetros", run.parameters],
+              ].map(([title, values]) => (
+                <section key={String(title)}>
+                  <h3>{String(title)}</h3>
+                  <dl>
+                    {Object.entries(values || {}).map(([key, value]) => (
+                      <div key={key}>
+                        <dt>
+                          {dimensionNames[key] ||
+                            (
+                              {
+                                stopwords: "Stopwords",
+                                start_date: "Data inicial",
+                                end_date: "Data final",
+                                keyword: "Palavra-chave",
+                                period: "Agrupamento temporal",
+                                n_topics: "Número de tópicos",
+                                seed: "Semente",
+                                unit: "Unidade de análise",
+                              } as any
+                            )[key] ||
+                            key.replaceAll("_", " ")}
+                        </dt>
+                        <dd>
+                          {Array.isArray(value)
+                            ? value.join(", ")
+                            : typeof value === "object"
+                              ? JSON.stringify(value)
+                              : String(value)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {!Object.keys(values || {}).length && (
+                    <p>Sem restrições adicionais.</p>
+                  )}
+                </section>
+              ))}
+            </div>
+            <details>
+              <summary>Registro técnico completo</summary>
+              <pre>
+                {JSON.stringify({ run, provenance: data.provenance }, null, 2)}
+              </pre>
+            </details>
+          </>
+        ) : tab === "Metodologia" ? (
+          <>
+            <h2>Resultado computacional e interpretação científica</h2>
+            <p>
+              Esta execução utiliza o método{" "}
+              <strong>{run.analysis_type}</strong> sobre o recorte registrado.
+              As classificações do pipeline Radar são dados de entrada,
+              preservados sem nova inferência.
+            </p>
+            <p>
+              Associações não demonstram causalidade. Temas e posições textuais
+              precisam ser interpretados a partir dos textos reais e do contexto
+              de coleta.
+            </p>
+            <Link href="/documentation">
+              Consultar documentação metodológica →
+            </Link>
+          </>
+        ) : tab === "Textos" ? (
+          <>
+            <div className="reading-heading">
+              <h2>Textos do corpus</h2>
+              <span>
+                {docsLoading
+                  ? "Carregando textos…"
+                  : `${formatNumber(docsTotal)} documentos · página ${docsPage}`}
+              </span>
+            </div>
+            {selection && (
+              <div className="selection-banner">
+                <div>
+                  <strong>Seleção adicional: {selection.label}</strong>
+                  <p>
+                    Aplicada dentro do recorte original. Os gráficos e a
+                    execução permanecem preservados.
+                  </p>
+                  {selection.dimension === "keyword" && (
+                    <small>
+                      Busca literal no texto, sem reproduzir a tokenização do
+                      método lexical.
+                    </small>
+                  )}
+                </div>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSelection(null);
+                    setDocsPage(1);
+                  }}
+                >
+                  Limpar seleção dos textos
+                </Button>
+                <Button variant="outline" onClick={() => setTab("Visão geral")}>
+                  Voltar ao gráfico
+                </Button>
+              </div>
+            )}
+            <p className="chart-caption">
+              {data.snapshot ? 'Textos do corpus preservado nesta execução. Mudanças na fonte não alteram esta consulta.' : 'Execução anterior à preservação do corpus: textos consultados na fonte atual; alterações posteriores podem mudar a contagem.'}
+            </p>
+            {selection?.dimension!=="topic"&&<label className="field">Ordenar textos<select aria-label="Ordenar textos" value={docsOrder} onChange={(event)=>{setDocsOrder(event.target.value);setDocsPage(1);}}><option value="source">Ordem do corpus</option><option value="score_desc">Maior probabilidade de ódio do modelo</option><option value="score_asc">Menor probabilidade de ódio do modelo</option><option value="random">Ordem aleatória reproduzível</option></select></label>}
+            {docs.some((item:any)=>item.hate_probability!=null)&&<p className="chart-caption">A probabilidade vem da coluna hate_probability da classificação BERT. Ela expressa a confiança do modelo para este texto; a taxa de erro exige comparação com rótulos humanos. Registros sem pontuação aparecem ao final.</p>}
+            {docsError ? (
+              <Notice>{docsError}</Notice>
+            ) : docsLoading ? (
+              <p role="status">Consultando documentos do recorte…</p>
+            ) : (
+              <DocumentList rows={docs} />
+            )}
+            {!docsLoading && !docsError && (
+              <Pagination
+                page={docsPage}
+                setPage={setDocsPage}
+                next={docsPage * 20 < docsTotal}
+              />
+            )}
+          </>
+        ) : tab === "Tópicos" || tab === "Validação" ? (
+          <>
+            <TopicReview data={data} onSelect={selectTopic}/>
+            {topic ? (
+              <>
+                <span className="eyebrow">RESULTADO DO MODELO</span>
+                <h2>Tópico {topic.topic_id ?? topic.id}</h2>
+                <p>
+                  {topic.count ?? "—"} documentos ·{" "}
+                  {topic.proportion != null
+                    ? `${(topic.proportion * 100).toFixed(1)}% do corpus`
+                    : ""}
+                </p>
+                <h3>Palavras associadas ao tópico</h3>
+                <DataTable rows={topic.terms || []} />
+                <details>
+                  <summary>Detalhes computacionais do tópico</summary>
+                  <pre>{JSON.stringify(topic, null, 2)}</pre>
+                </details>
+                <h3>Textos associados</h3>
+                <p>
+                  {topicTotal} documentos atribuídos a este tópico. Consulte os
+                  exemplos antes de nomeá-lo.
+                </p>
+                {topicLoading ? (
+                  <p>Carregando textos do tópico…</p>
+                ) : (
+                  <DocumentList rows={topicDocs} />
+                )}
+                <Pagination
+                  page={topicPage}
+                  setPage={setTopicPage}
+                  next={!topicLoading && topicPage * 20 < topicTotal}
+                />
+                <hr />
+                <span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
+                <h3>Interpretações registradas</h3>
+                {(run.validations || [])
+                  .filter(
+                    (v: any) =>
+                      String(v.topic_id) === String(topic.topic_id ?? topic.id),
+                  )
+                  .map((v: any) => (
+                    <blockquote key={v.id} className="validation-entry">
+                      <strong>{v.human_label}</strong>
+                      <p>{v.human_interpretation}</p>
+                      <small>
+                        Autor: {v.user_id === user.id ? user.name : v.user_id} ·{" "}
+                        {date(v.created_at)}
+                      </small>
+                    </blockquote>
+                  ))}
+                <h3>Registre sua leitura</h3>
+                <p>
+                  Autoria: {user.name}. A interpretação será registrada
+                  separadamente do resultado do modelo.
+                </p>
+                <Field label="Nome atribuído pelo pesquisador">
+                  <input
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                  />
+                </Field>
+                <Field label="Interpretação e observações">
+                  <textarea
+                    rows={5}
+                    value={interpretation}
+                    onChange={(e) => setInterpretation(e.target.value)}
+                  />
+                </Field>
+                {message && <Notice>{message}</Notice>}
+                <Button
+                  disabled={!label.trim() || topicLoading || !topicDocs.length}
+                  onClick={async () => {
+                    try {
+                      await post(
+                        `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/validation`,
+                        {
+                          human_label: label,
+                          human_interpretation: interpretation,
+                        },
+                      );
+                      setMessage("Interpretação registrada com sua autoria.");
+                      refresh();
+                    } catch (e: any) {
+                      setError(e.message);
+                    }
+                  }}
+                >
+                  Salvar interpretação
+                </Button>
+              </>
+            ) : (
+              <Empty
+                title="Selecione um tópico"
+                text="Inspecione as palavras e os textos antes de registrar sua interpretação."
+              />
+            )}
+          </>
+        ) : run.status === "completed" && viewReady ? (
+          <>
+          {run.analysis_type==="lexical"&&ignoredTerm&&<div className="notice" role="status"><span>Termo selecionado: <strong>{ignoredTerm}</strong>. O recálculo criará uma nova análise com o mesmo corpus preservado.</span><Button disabled={rerunBusy||!run.execution?.snapshot_id} onClick={async()=>{setRerunBusy(true);setError("");try{const stopwords=[...new Set([...(run.parameters?.stopwords||[]),ignoredTerm])];const created=await post("/analyses",{name:(run.name+" · sem "+ignoredTerm).slice(0,200),dataset_id:run.dataset_id,source_analysis_id:run.id,analysis_type:"lexical",filters:run.filters,parameters:{...run.parameters,stopwords},stopwords});router.push("/analyses/"+created.id);}catch(e:any){setError(e.message);}finally{setRerunBusy(false);}}}>Ignorar e recalcular</Button><button className="text-button" onClick={()=>setIgnoredTerm("")}>Cancelar</button></div>}
+          <ResultVisual
+            data={data}
+            onIgnoreTerm={run.analysis_type==="lexical"&&run.execution?.snapshot_id?setIgnoredTerm:undefined}
+            initialView={view} onViewChange={setView}
+            onExplore={(s) => {
+              setSelection(s);
+              setDocsPage(1);
+              setTab("Textos");
+            }}
+          />
+          </>
+        ) : (
+          <Empty
+            title="Resultados ainda não disponíveis"
+            text="Os resultados aparecerão após a conclusão efetiva do processamento."
+          />
+        )}
+      </section>
+    </>
+  );
+}
+
+export function ResultVisual({
+  data,
+  onExplore,
+  onIgnoreTerm,
+  initialView, onViewChange,
+}: {
+  data: any;
+  onExplore?: (selection: ExploreSelection) => void;
+  onIgnoreTerm?:(term:string)=>void;
+  initialView?:any;onViewChange?:(v:any)=>void;
+}) {
+  return (
+    <>
+      <ResultCharts data={data} onExplore={onExplore} onIgnoreTerm={onIgnoreTerm} initialView={initialView} onViewChange={onViewChange}/>
+      <details className="method-notes">
+        <summary>Consultar resultado estruturado completo</summary>
+        <ResultBlocks value={data} />
+      </details>
+    </>
+  );
+}
