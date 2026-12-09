@@ -99,7 +99,7 @@ export function Login({
     }
   }
   return (
-    <div className="login-page">
+    <main className="login-page">
       <section className="login-story">
         <Logo />
         <div className="login-copy">
@@ -180,7 +180,7 @@ export function Login({
         </small>
         <AccessPolicyNotice/>
       </section>
-    </div>
+    </main>
   );
 }
 
@@ -295,8 +295,7 @@ export function Documentation() {
         <h3>Reprodutibilidade e limites</h3>
         <p>
           As execuções guardam filtros, parâmetros, stopwords, modelo, versões,
-          datas e autoria. Reproduzir uma análise consulta novamente a fonte;
-          alterações posteriores nos dados podem modificar o corpus. Compare os
+          datas e autoria. A reprodução usa o corpus preservado quando disponível. Uma nova consulta à fonte pode incluir mudanças posteriores. Compare os
           registros de execução antes de inferir equivalência.
         </p>
         <h3>Preservação dos dados</h3>

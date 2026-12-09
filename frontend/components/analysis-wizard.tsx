@@ -56,6 +56,8 @@ import {
 } from "recharts";
 import { api, post, list, ApiError } from "@/lib/api";
 import { Button } from "./ui/button";
+import { FilterChoices, DatasetDictionaryFields, displayDate, listValue } from "./wizard-fields";
+import { CsvSource } from "./csv-source";
 import ResultCharts from "./result-charts";
 import ResetPassword from "./reset-password";
 import { ScalingParameters } from "./scaling-parameters";
@@ -95,6 +97,7 @@ export function Wizard({ userId }: { userId: string }) {
     }
   }, [step]);
   const [datasets, setDatasets] = useState<any[]>([]);
+  const [showCsv, setShowCsv] = useState(false);
   const [sourceAnalyses, setSourceAnalyses] = useState<any[]>([]);
   const [dataset, setDataset] = useState("");
   const [sourceAnalysis, setSourceAnalysis] = useState("");
@@ -102,14 +105,26 @@ export function Wizard({ userId }: { userId: string }) {
   const [dateRange, setDateRange] = useState<{min:string|null;max:string|null}|null>(null);
   const [datasetSummary,setDatasetSummary]=useState<any>(null);
   const [filters, setFilters] = useState<Record<string, any>>({});
-  const [preview, setPreview] = useState<any>(null);
+  const scope = JSON.stringify([dataset, sourceAnalysis, filters]);
+  const [previewData, setPreviewData] = useState<{scope:string; data:any} | null>(null);
+  const preview = previewData?.scope === scope ? previewData.data : null;
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const previewRequest = useRef(0);
+  const [metadataDataset, setMetadataDataset] = useState("");
+  const csvSession = useRef(0);
+  const activeCsvSession = csvSession.current;
+  const setPreview = (_:null) => { ++previewRequest.current; setPreviewData(null); };
+  const [csvNotice,setCsvNotice] = useState("");
   const [method, setMethod] = useState("descriptive");
   const [params, setParams] = useState<Record<string, any>>(
     parameterDefaults.descriptive,
   );
   const [stops, setStops] = useState(defaultStopwords);
   const [word, setWord] = useState("");
-  const [pastedWords, setPastedWords] = useState("");
+  const [suggestionCount,setSuggestionCount] = useState(20);
+  const [sampleSize,setSampleSize] = useState<number | null>(null);
+  const [showFrequency,setShowFrequency] = useState(false);
+  const [suggestionsOpen,setSuggestionsOpen] = useState(false);
   const [sampleTerms,setSampleTerms]=useState<{term:string;count:number}[]>([]);
   const [name, setName] = useState("");
   const [focusedParameter,setFocusedParameter]=useState('Nome da análise');
@@ -132,7 +147,7 @@ export function Wizard({ userId }: { userId: string }) {
       if(!active)return;
       const saved=remote&&(!local||remote.updated>local.updated)?remote:local;
       if (
-        saved?.version === 1 &&
+        !new URLSearchParams(window.location.search).has("reconfigure") && !new URLSearchParams(window.location.search).has("from") && saved?.version === 1 &&
         typeof saved.dataset === "string" &&
         saved.filters &&
         saved.params &&
@@ -148,7 +163,7 @@ export function Wizard({ userId }: { userId: string }) {
   useEffect(() => {
     if (!draftReady || draft || submitted.current || (!dataset && !name))
       return;
-    const payload={version:1,dataset,filters,method,params,stops,name,updated:new Date().toISOString()};
+    const payload={version:1,dataset,sourceAnalysis,filters,method,params,stops,name,updated:new Date().toISOString()};
     try {
       localStorage.setItem(
         draftKey,
@@ -168,6 +183,7 @@ export function Wizard({ userId }: { userId: string }) {
     draftReady,
     draft,
     draftKey,
+    sourceAnalysis,
     dataset,
     filters,
     method,
@@ -181,6 +197,8 @@ export function Wizard({ userId }: { userId: string }) {
       localStorage.removeItem(draftKey);
     } catch {}
     setDraft(null);
+    setSourceAnalysis("");
+    restoring.current=null;
     setDataset("");
     setFilters({});
     setName("");
@@ -193,7 +211,8 @@ export function Wizard({ userId }: { userId: string }) {
   }
   function restoreDraft() {
     if (!draft) return;
-    restoring.current = draft;
+    restoring.current = draft.dataset !== dataset ? draft : null;
+    setSourceAnalysis(draft.sourceAnalysis || "");
     setDataset(draft.dataset);
     setMethod(draft.method in parameterDefaults ? draft.method : "descriptive");
     setParams(draft.params);
@@ -205,11 +224,23 @@ export function Wizard({ userId }: { userId: string }) {
     setStep(0);
     setDraft(null);
   }
-  const scalingValid = method==='wordscores' ? new Set([...Object.values(params.references||{}),...(params.reference_groups||[]).map((group:any)=>group.position)]).size>=2 : method==='wordfish' ? (params.direction||[]).length===2 && (params.direction||[]).every(Boolean) && params.direction[0]!==params.direction[1] : true;
-  const crossDimensions:string[]=params.cross_dimensions||["platform","layer1"];
-  const filteredCrossDimensions=crossDimensions.filter((dimension)=>Boolean(filters[dimension]?.length||filters[dimension]===true));
-  const descriptiveQuestion=`Quantos textos há por ${dimensionNames[crossDimensions[0]]||crossDimensions[0]} e ${dimensionNames[crossDimensions[1]]||crossDimensions[1]}, agrupados por ${params.period==="day"?"dia":params.period==="year"?"ano":"mês"}?`;
+  const direction = (params.direction || []).filter(Boolean);
+  const scalingValid = method === "wordscores"
+    ? new Set([...Object.values(params.references || {}), ...(params.reference_groups || []).map((g:any) => g.position)]).size >= 2
+    : method !== "wordfish" || direction.length === 0 || (direction.length === 2 && direction[0] !== direction[1]);
+  const dimensionOptions = (meta?.fields || []).filter((key:string) => ["platform","collection","layer1","layer2","layer3","layer4"].includes(key));
+  const hasDate = meta?.fields?.includes("created_at");
+  const crossDimensions: string[] = dimensionOptions.length < 2 ? [] : [...new Set<string>([...(params.cross_dimensions || []),...dimensionOptions].filter((key:string) => dimensionOptions.includes(key)))].slice(0,2);
+  const filteredCrossDimensions = crossDimensions.filter(key => listValue(filters[key]).length === 1);
+  const descriptiveQuestion = crossDimensions.length === 2
+    ? "Quantos documentos há por " + crossDimensions.map(key=>dimensionNames[key]).join(" e ") + "?"
+    : "Quantos documentos há no recorte?";
+  const methodFamily = method==="bertopic" ? "lda" : method==="wordfish" ? "wordscores" : method;
+  const effectiveParams = method === "descriptive" ? { ...params, cross_dimensions: crossDimensions } : method==="dictionary" ? {...params, dimension: dimensionOptions.includes(params.dimension) ? params.dimension : ""} : params;
+  const analysisName = methodNames[method] || methods.find(m=>m.id===method)?.name || method;
   const parameterHelp:Record<string,string>={
+    'Adicionar palavras':'Cole palavras separadas por espaço, vírgula, ponto e vírgula ou linha e confirme em Adicionar.',
+    'Termos do dicionário':'Cada termo ou expressão será contado no recorte e nos grupos escolhidos.',
     'Nome da análise':'Identifica a análise na lista e nos arquivos exportados.',
     'Agrupamento temporal':'Define a unidade da série temporal: dia, mês ou ano.',
     'Dimensão do cruzamento 1':'Variável que forma as linhas da tabela de resultados.',
@@ -222,20 +253,11 @@ export function Wizard({ userId }: { userId: string }) {
     'Posição do grupo':'Posição conhecida atribuída a todos os documentos que correspondem ao grupo.',
     'Posição da referência':'Posição conhecida atribuída ao texto selecionado.',
   };
-  const suggestedName = [
-    methodNames[method] || method,
-    filters.platform || "Todas as plataformas",
-    filters.start_date || filters.end_date
-      ? `${filters.start_date || "início"} a ${filters.end_date || "hoje"}`
-      : new Date().toLocaleDateString("pt-BR"),
-    filters.layer2?.join(", "),
-  ]
-    .filter(Boolean)
-    .join(" · ")
-    .slice(0, 200);
+  const categories = listValue(filters.layer2);
+  const suggestedName = [analysisName, listValue(filters.layer1).map(researchLabel).join(" / "), categories.length ? (categories.length === 1 ? researchLabel(categories[0]) : categories.length + " categorias") : "", listValue(filters.platform).length === 1 ? researchLabel(listValue(filters.platform)[0]) : ""].filter(Boolean).join(" · ").slice(0,200);
   useEffect(() => {
     const selected = new URLSearchParams(window.location.search).get("method");
-    if (selected && methods.some((m) => m.id === selected)) {
+    if (selected && selected in parameterDefaults) {
       setMethod(selected);
       setParams({ ...parameterDefaults[selected] });
     }
@@ -251,46 +273,70 @@ export function Wizard({ userId }: { userId: string }) {
       })
       .catch(() => {});
   }, []);
-  useEffect(()=>{const from=new URLSearchParams(window.location.search).get('from');if(!from)return;api('/analyses/'+encodeURIComponent(from)).then(a=>{if(a.status!=='completed')throw Error('Conclua a análise antes de continuar o estudo.');restoring.current={filters:a.filters||{}};setSourceAnalysis(a.id);setDataset(a.dataset_id);setFilters(a.filters||{});setStep(1);}).catch(e=>setError(e.message));},[]);
   useEffect(() => {
-    setMeta(null);
-    setPreview(null);
-    setFilters(restoring.current?.filters || {});
+    const query = new URLSearchParams(window.location.search);
+    const reconfigure = query.get("reconfigure");
+    const id = reconfigure || query.get("from");
+    if (!id) return;
+    let active = true;
+    api("/analyses/" + encodeURIComponent(id)).then(a => {
+      if (!active) return;
+      if (!reconfigure && (a.status !== "completed" || !a.execution?.snapshot_id)) throw Error("Esta análise não tem corpus preservado. Selecione a base para iniciar um novo estudo.");
+      const restoredFilters = a.filters || {};
+      restoring.current = {dataset:a.dataset_id, filters:restoredFilters};
+      // A failed run can be adjusted against the current source.
+      const preserved = a.status === "completed" && (a.execution?.snapshot_id);
+      setSourceAnalysis(!reconfigure || (preserved && a.analysis_type !== "contrast") ? a.id : "");
+      setDataset(a.dataset_id);setFilters(restoredFilters);setDraft(null);
+      if (reconfigure) {
+        setMethod(a.analysis_type);
+        const p = {...parameterDefaults[a.analysis_type], ...a.parameters};
+        if(Array.isArray(p.target_terms)) p.target_term=p.target_terms.join("; ");
+        if (p.reference_labels) p.reference_labels = {};
+        setParams(p);
+        const ignored = new Set<string>(p.stopwords ?? defaultStopwords);
+        const term = query.get("ignore")?.trim().toLocaleLowerCase("pt-BR");
+        if(term) ignored.add(term);
+        setStops(Array.from(ignored));
+        setStep(2);
+      } else setStep(1);
+    }).catch(e=>{if(active)setError(e.message);});
+    return () => {active=false;};
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const restored = restoring.current?.dataset === dataset ? restoring.current.filters : null;
     restoring.current = null;
-    setPage(1);
+    setMetadataDataset(""); setMeta(null);setPreview(null);setDateRange(null);setDatasetSummary(null);
+    setFilters(restored || {}); setPage(1);
     if (dataset) {
-      api("/datasets/" + dataset + "/metadata")
-        .then(setMeta)
-        .catch((e) => setError(e.message));
-      api("/datasets/" + dataset + "/date-range")
-        .then(setDateRange)
-        .catch(() => setDateRange(null));
-      api('/datasets/'+dataset+'/summary').then(setDatasetSummary).catch(()=>setDatasetSummary(null));
-    } else {
-      setMeta(null);
-      setDateRange(null);
-      setDatasetSummary(null);
+      api("/datasets/" + dataset + "/metadata").then(value => {
+        if (!active) return;
+        setMeta(value);setMetadataDataset(dataset);
+        if (!restored) setFilters(value.default_filters || {});
+      }).catch(e=>{if(active)setError(e.message);});
+      api("/datasets/" + dataset + "/date-range").then(v=>{if(active)setDateRange(v);}).catch(()=>{});
+      api("/datasets/" + dataset + "/summary").then(v=>{if(active)setDatasetSummary(v);}).catch(()=>{});
     }
+    return () => {active=false;};
   }, [dataset]);
   useEffect(()=>{if(method==='bertopic'&&meta?.defaults)setParams(p=>({...p,embedding_model:p.embedding_model||meta.defaults.embedding_model,embedding_revision:p.embedding_revision||meta.defaults.embedding_revision}));},[method,meta]);
-  const getPreview = async (p = 1) => {
-    setBusy(true);
-    setError("");
+  const getPreview = useCallback(async (p = 1) => {
+    if (!dataset || metadataDataset !== dataset) return;
+    const key = ++previewRequest.current;
+    setPreviewBusy(true);setError("");
     try {
-      setPreview(sourceAnalysis ? await api(`/analyses/${sourceAnalysis}/documents?page=${p}&page_size=10`) : await post("/corpus/preview", {
-          dataset_id: dataset,
-          filters,
-          page: p,
-          page_size: 10,
-        }),
-      );
-      setPage(p);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+      const data = sourceAnalysis ? await api("/analyses/" + sourceAnalysis + "/documents?page="+p+"&page_size=10")
+        : await post("/corpus/preview", {dataset_id:dataset, filters, page:p, page_size:10});
+      if (key === previewRequest.current) {setPreviewData({scope,data});setPage(p);}
+    } catch (e:any) {if(key===previewRequest.current){setPreviewData(null);setError(e.message);}}
+    finally {if(key===previewRequest.current)setPreviewBusy(false);}
+  }, [dataset,metadataDataset,scope,sourceAnalysis,filters]);
+  useEffect(() => {
+    setPreviewBusy(Boolean(dataset));
+    const timer=setTimeout(()=>{void getPreview();},300);
+    return () => {clearTimeout(timer);++previewRequest.current;};
+  }, [getPreview]);
   const setFilter = (k: string, v: any) => {
     if (sourceAnalysis) {
       setSourceAnalysis("");
@@ -314,22 +360,18 @@ export function Wizard({ userId }: { userId: string }) {
     const entries = input.split(/[\s,;]+/u).map((value) => value.trim().toLocaleLowerCase("pt-BR")).filter(Boolean);
     setStops((current) => [...new Set([...current, ...entries])]);
   };
-  const previewFrequentTerms=async()=>{
-    setBusy(true);setError("");
-    try {
-      const response=sourceAnalysis?await api(`/analyses/${sourceAnalysis}/documents?page=1&page_size=100`):await post("/corpus/preview",{dataset_id:dataset,filters,page:1,page_size:100});
-      const ignored=new Set(stops.map((term)=>term.toLocaleLowerCase("pt-BR")));
-      const counts=new Map<string,number>();
-      for(const document of response.items||response.documents||[]){
-        const clean=String(document.text||"").replace(/https?:\/\/\S+|www\.\S+/giu," ");
-        for(const term of clean.toLocaleLowerCase("pt-BR").match(/[\p{L}]{2,}/gu)||[]){
-          if(!ignored.has(term))counts.set(term,(counts.get(term)||0)+1);
-        }
-      }
-      setSampleTerms([...counts].sort((a,b)=>b[1]-a[1]).slice(0,20).map(([term,count])=>({term,count})));
-    }catch(e:any){setError(e.message);}finally{setBusy(false);}
-  };
+  useEffect(() => {
+    if (!suggestionsOpen || method !== "lexical" || step !== 2 || !dataset) return;
+    let active=true;
+    const timer=setTimeout(()=>{
+      post("/corpus/terms/suggestions",{dataset_id:dataset,source_analysis_id:sourceAnalysis||undefined,filters,stopwords:stops,limit:suggestionCount})
+        .then(data=>{if(active){setSampleTerms(data.items || []);setSampleSize(data.sample_size);}})
+        .catch(e=>{if(active)setError(e.message);});
+    },250);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[suggestionsOpen,suggestionCount,method,step,dataset,sourceAnalysis,filters,stops]);
   const  available = (id: string) => {
+    if (!meta || (sourceAnalysis && id==="contrast") || (["lexical","lda","bertopic","concordance","dictionary","contrast","wordscores","wordfish"].includes(id) && !meta.fields?.includes("text"))) return false;
     const c = meta?.capabilities?.[id];
     return typeof c === "object" ? c.available : c !== false;
   };
@@ -343,7 +385,7 @@ export function Wizard({ userId }: { userId: string }) {
         source_analysis_id: sourceAnalysis || undefined,
         analysis_type: method,
         filters,
-        parameters: { ...params, stopwords: stops },
+        parameters: { ...effectiveParams, stopwords: stops },
         stopwords: stops,
       });
       submitted.current = true;
@@ -448,6 +490,20 @@ export function Wizard({ userId }: { userId: string }) {
         {step === 0 ? (
           <>
             <h3 className="form-block-title">1. Base de pesquisa</h3>
+            <Button type="button" variant="outline" aria-expanded={showCsv} onClick={() => {csvSession.current++;setShowCsv(!showCsv);setCsvNotice("");}}>
+              {showCsv ? "Voltar às bases disponíveis" : "Anexar CSV"}
+            </Button>
+            {csvNotice && <p role="status">{csvNotice}</p>}
+            {showCsv ? (
+              <CsvSource onImport={(imported) => {
+                setDatasets((previous) => [...previous.filter(d=>d.id!==imported.id), imported]);
+                if(csvSession.current!==activeCsvSession){setCsvNotice(imported.display_name+" está disponível na lista de bases.");return;}
+                setSourceAnalysis("");
+                setError("");
+                setDataset(imported.id);
+                setShowCsv(false);
+              }} />
+            ) : <>
             <Field label="Dataset">
               <select
                 value={dataset}
@@ -464,26 +520,27 @@ export function Wizard({ userId }: { userId: string }) {
             {!datasets.length && (
               <Empty
                 title="Nenhum dataset autorizado"
-                text="O administrador precisa descobrir a base científica, validar o mapeamento e conceder acesso ao dataset."
+                text="Anexe um CSV para começar ou solicite acesso a uma base cadastrada."
               />
             )}
-            {meta && (
+            </>}
+            {!showCsv && meta && (
               <>
                 {dateRange && dateRange.min && dateRange.max && (
                   <p className="dataset-period">
-                    Dados disponíveis: de {new Date(dateRange.min).toLocaleDateString("pt-BR")} a {new Date(dateRange.max).toLocaleDateString("pt-BR")}
+                    Dados disponíveis: de {displayDate(dateRange.min)} a {displayDate(dateRange.max)}
                   </p>
                 )}
-                {typeof datasetSummary?.total==="number"&&<p className="dataset-period">Ficha da base: {datasetSummary.total.toLocaleString('pt-BR')} comentários · {(datasetSummary.platforms||[]).map(researchLabel).join(', ')} · {datasetSummary.start?new Date(datasetSummary.start).toLocaleDateString('pt-BR'):'sem data'} a {datasetSummary.end?new Date(datasetSummary.end).toLocaleDateString('pt-BR'):'sem data'}. {datasetSummary.note}</p>}
+                {typeof datasetSummary?.total==="number"&&<p className="dataset-period">Ficha da base: {datasetSummary.total.toLocaleString('pt-BR')} documentos · {(datasetSummary.platforms||[]).map(researchLabel).join(', ')} · {datasetSummary.start?displayDate(datasetSummary.start):'sem data'} a {datasetSummary.end?displayDate(datasetSummary.end):'sem data'}. {datasetSummary.note}</p>}
                 <Field label="Encadear em outra análise (opcional)">
                   <select
                     value={sourceAnalysis}
-                    onChange={(e) => {const id=e.target.value;setSourceAnalysis(id);const a=sourceAnalyses.find((r:any)=>r.id===id);if(a){restoring.current={filters:a.filters||{}};setDataset(a.dataset_id);setFilters(a.filters||{});}else setPreview(null);}}
+                    onChange={(e) => {const id=e.target.value;setSourceAnalysis(id);const a=sourceAnalyses.find((r:any)=>r.id===id);if(a){restoring.current=a.dataset_id!==dataset ? {dataset:a.dataset_id,filters:a.filters||{}} : null;setDataset(a.dataset_id);setFilters(a.filters||{});setPreview(null);}else setPreview(null);}}
                   >
                     <option value="">Nenhuma (nova análise)</option>
                     {sourceAnalyses.map((a: any) => (
                       <option key={a.id} value={a.id}>
-                        {a.name} · {a.analysis_type}
+                        {a.name} · {methodNames[a.analysis_type] || methods.find(m=>m.id===a.analysis_type)?.name || a.analysis_type}
                       </option>
                     ))}
                   </select>
@@ -554,107 +611,7 @@ export function Wizard({ userId }: { userId: string }) {
                     aceita um ou mais tipos.
                   </p>
                   <div className="form-grid">
-                    {[
-                      "platform",
-                      "collection",
-                      "layer1",
-                      "layer2",
-                      "layer3",
-                      "layer4",
-                    ]
-                      .filter(
-                        (k) =>
-                          meta.fields?.includes?.(k) ||
-                          meta.fields?.[k] ||
-                          meta.values?.[k],
-                      )
-                      .map((k) => (
-                        <Field
-                          key={k}
-                          label={
-                            (
-                              {
-                                platform: "Plataforma",
-                                collection: "Coleta",
-                                layer1: "Camada 1 · Classificação",
-                                layer2: "Camada 2 · Categoria",
-                                layer3: "Camada 3 · Hostilidade",
-                                layer4: "Camada 4 · Dimensão discursiva",
-                              } as any
-                            )[k]
-                          }
-                        >
-                          {k === "layer2" ? (
-                            <div
-                              className="category-picker"
-                              role="group"
-                              aria-label="Camada 2 · Tipos de preconceito"
-                            >
-                              <button
-                                type="button"
-                                className="text-button"
-                                onClick={() => setFilter("layer2", [])}
-                              >
-                                Todos os tipos
-                              </button>
-                              <div className="category-options">
-                                {(meta.values?.layer2 || []).map(
-                                  (value: string) => (
-                                    <label key={value}>
-                                      <input
-                                        type="checkbox"
-                                        checked={(
-                                          filters.layer2 || []
-                                        ).includes(value)}
-                                        onChange={(e) =>
-                                          setFilter(
-                                            "layer2",
-                                            e.target.checked
-                                              ? [
-                                                  ...(filters.layer2 || []),
-                                                  value,
-                                                ]
-                                              : (filters.layer2 || []).filter(
-                                                  (v: string) => v !== value,
-                                                ),
-                                          )
-                                        }
-                                      />
-                                      <span>{researchLabel(value)}</span>
-                                    </label>
-                                  ),
-                                )}
-                              </div>
-                              <p>
-                                {filters.layer2?.length
-                                  ? `${filters.layer2.length} tipo(s) selecionado(s). Inclui textos com qualquer um desses tipos.`
-                                  : "Todos os tipos · sem filtro de categoria."}
-                              </p>
-                              {!!filters.layer2?.length&&<label className="exclusive-category-filter"><input type="checkbox" checked={!!filters.layer2_exclusive} onChange={event=>setFilter('layer2_exclusive',event.target.checked?true:'')}/><span>Somente textos sem outros tipos de preconceito</span></label>}
-                              {!!filters.layer2?.length&&<small>Textos com vários rótulos entram quando qualquer tipo selecionado coincide. Ative a opção acima para excluir textos que também tenham tipos não selecionados, como ódio político.</small>}
-                            </div>
-                          ) : (
-                            <select
-                              value={String(filters[k] ?? "")}
-                              onChange={(e) =>
-                                setFilter(
-                                  k,
-                                  (meta.values?.[k] || []).find(
-                                    (v: any) => String(v) === e.target.value,
-                                  ) ?? e.target.value,
-                                )
-                              }
-                            >
-                              <option value="">Todos os valores</option>
-                              {(meta.values?.[k] || []).map((v: any) => (
-                                <option key={String(v)} value={String(v)}>
-                                  {researchLabel(v)}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </Field>
-                      ))}
+                    <FilterChoices meta={meta} filters={filters} onChange={setFilter}/>
                     <Field label="Palavra-chave (opcional)">
                       <input
                         placeholder="Busque uma expressão no texto"
@@ -667,7 +624,7 @@ export function Wizard({ userId }: { userId: string }) {
                 <h3 className="form-block-title">4. Confira os documentos</h3>
                 <Button
                   variant="outline"
-                  disabled={busy}
+                  disabled={previewBusy}
                   onClick={() => getPreview()}
                 >
                   {busy ? (
@@ -675,11 +632,11 @@ export function Wizard({ userId }: { userId: string }) {
                   ) : (
                     <Search size={16} />
                   )}
-                  {busy ? "Consultando documentos…" : "Pré-visualizar corpus"}
+                  {previewBusy ? "Consultando documentos…" : "Atualizar prévia"}
                 </Button>
               </>
             )}
-            {preview && (
+            {!showCsv && preview && (
               <div className="preview">
                 <h3>
                   {(preview.total ?? preview.count ?? 0).toLocaleString(
@@ -703,7 +660,8 @@ export function Wizard({ userId }: { userId: string }) {
             {methods.map((m) => (
               <button
                 key={m.id}
-                className={"method-card " + (method === m.id ? "selected" : "")}
+                aria-pressed={methodFamily===m.id}
+                className={"method-card " + (methodFamily === m.id ? "selected" : "")}
                 disabled={!available(m.id)}
                 onClick={() => {
                   setMethod(m.id);
@@ -721,7 +679,7 @@ export function Wizard({ userId }: { userId: string }) {
                       "Requisitos indisponíveis neste dataset."}
                   </small>
                 )}
-                {method === m.id && (
+                {methodFamily === m.id && (
                   <CheckCircle2 className="selected-check" size={18} />
                 )}
               </button>
@@ -787,6 +745,11 @@ export function Wizard({ userId }: { userId: string }) {
                   />
                 </Field>
               )}
+              {["lda","bertopic"].includes(method) && <>
+                <p>LDA encontra temas pelas palavras que aparecem juntas. BERTopic aproxima documentos de significado semelhante.</p>
+                <Field label="Agrupar formas da mesma palavra"><select value={params.normalization||"none"} onChange={e=>setParams({...params,normalization:e.target.value})}><option value="none">Não agrupar</option><option value="lemma">Lematização (recomendada)</option><option value="stem">Radical</option></select></Field>
+                {method==="bertopic" && <p>No BERTopic, as palavras ignoradas ajustam a representação dos temas; os embeddings são calculados sobre os textos originais.</p>}
+              </>}
               {method === "bertopic" && (
                 <Field label="Modelo de embeddings">
                   <input
@@ -847,7 +810,7 @@ export function Wizard({ userId }: { userId: string }) {
                 </Field>
               )}
               {["wordscores", "wordfish"].includes(method) && dataset && (
-                <ScalingParameters dataset={dataset} filters={filters} method={method} params={params} metadata={meta} onChange={setParams}/>
+                <ScalingParameters dataset={dataset} filters={filters} method={method} params={params} metadata={meta} sourceAnalysis={sourceAnalysis} onChange={setParams}/>
               )}
               {method === "bertopic" && (
                 <Field label="Revisão exata do modelo de embeddings">
@@ -866,73 +829,17 @@ export function Wizard({ userId }: { userId: string }) {
               {method==='bertopic'&&<Field label="Textos longos"><select value={params.long_text_strategy||'chunk_mean'} onChange={e=>setParams({...params,long_text_strategy:e.target.value})}><option value="chunk_mean">Ler todos os trechos e combinar embeddings</option><option value="truncate">Usar somente o início do texto</option></select><small>Trechos sem sobreposição; média ponderada por tokens, mantendo um embedding por documento. A escolha é registrada para reprodução e exige validação científica.</small></Field>}
               {method === "descriptive" && (
                 <>
-                  <Field label="Agrupamento temporal">
-                    <select
-                      value={params.period || "month"}
-                      onChange={(e) => setParams({ ...params, period: e.target.value })}
-                    >
-                      <option value="day">Dia</option>
-                      <option value="month">Mês</option>
-                      <option value="year">Ano</option>
-                    </select>
-                  </Field>
-                  {[0, 1].map((i) => (
-                    <Field key={i} label={"Dimensão do cruzamento " + (i + 1)}>
-                      <select
-                        value={
-                          (params.cross_dimensions || ["platform", "layer1"])[i]
-                        }
-                        onChange={(e) => {
-                          const dims = [
-                            ...(params.cross_dimensions || ["platform", "layer1"]),
-                          ];
-                          dims[i] = e.target.value;
-                          setParams({ ...params, cross_dimensions: dims });
-                        }}
-                      >
-                        {(meta?.fields || [])
-                          .filter((f: string) =>
-                            [
-                              "platform",
-                              "layer1",
-                              "layer2",
-                              "layer3",
-                              "layer4",
-                              "collection",
-                            ].includes(f),
-                          )
-                          .map((f: string) => (
-                            <option key={f} value={f}>
-                              {(
-                                {
-                                  platform: "Plataforma",
-                                  layer1: "Camada 1 · Classificação",
-                                  layer2: "Camada 2 · Categoria",
-                                  layer3: "Camada 3 · Hostilidade",
-                                  layer4: "Camada 4 · Dimensão discursiva",
-                                  collection: "Coleta",
-                                  author: "Autor",
-                                } as any
-                              )[f] || f}{filters[f]?.length||filters[f]===true?" (já filtrada)":""}
-                            </option>
-                          ))}
-                      </select>
-                    </Field>
-                  ))}
+                  {hasDate && <Field label="Agrupamento temporal"><select value={params.period || "month"} onChange={e=>setParams({...params,period:e.target.value})}><option value="day">Dia</option><option value="month">Mês</option><option value="year">Ano</option></select></Field>}
+                  {crossDimensions.map((dimension,index)=><Field key={index} label={"Dimensão do cruzamento "+(index+1)}>
+                    <select value={dimension} onChange={e=>{
+                      const next=[...crossDimensions];
+                      if(next[1-index]===e.target.value) next[1-index]=dimension;
+                      next[index]=e.target.value;setParams({...params,cross_dimensions:next});
+                    }}>{dimensionOptions.map((field:string)=><option key={field} value={field}>{dimensionNames[field]}</option>)}</select>
+                  </Field>)}
+                  <p>{descriptiveQuestion}</p>
+                  {filteredCrossDimensions.length>0 && <Notice>{filteredCrossDimensions.map(d=>dimensionNames[d]).join(" e ")} tem um único valor selecionado no filtro.</Notice>}
                 </>
-              )}
-              {method === "descriptive" && (
-                <Notice>Pergunta desta análise: {descriptiveQuestion}</Notice>
-              )}
-              {method === "descriptive" && filteredCrossDimensions.length>0 && (
-                <Notice>{filteredCrossDimensions.map((dimension)=>dimensionNames[dimension]||dimension).join(", ")} já está no filtro. O cruzamento pode ter apenas uma coluna; considere Camada 2 · Categoria.</Notice>
-              )}
-              {method === "descriptive" && (
-                <p>
-                  Para contar textos que possuem dois tipos de preconceito
-                  simultaneamente, escolha Camada 2 nas duas dimensões do
-                  cruzamento.
-                </p>
               )}
               {method === "concordance" && (
                 <>
@@ -945,11 +852,10 @@ export function Wizard({ userId }: { userId: string }) {
                       placeholder="Ex: mulher, ódio, discurso"
                     />
                     <small>
-                      O sistema buscará esse termo nos textos e mostrará os
-                      trechos ao redor (concordância) e as palavras que mais
-                      aparecem perto (colocações).
+                      Separe termos ou expressões por vírgula ou ponto e vírgula. A busca ignora maiúsculas e minúsculas.
                     </small>
                   </Field>
+                  <label><input type="checkbox" checked={!!params.include_variants} onChange={e=>setParams({...params,include_variants:e.target.checked})}/>Incluir variações de plural</label>
                   <Field label="Janela de contexto (palavras de cada lado)">
                     <input
                       type="number"
@@ -977,53 +883,7 @@ export function Wizard({ userId }: { userId: string }) {
                   </Field>
                 </>
               )}
-              {method === "dictionary" && (
-                <>
-                  <Field label="Nome do dicionário">
-                    <input
-                      value={params.dictionary_name || ""}
-                      onChange={(e) =>
-                        setParams({
-                          ...params,
-                          dictionary_name: e.target.value,
-                        })
-                      }
-                      placeholder="Ex: Termos de misoginia"
-                    />
-                  </Field>
-                  <Field label="Termos (um por linha)">
-                    <textarea
-                      value={Array.isArray(params.terms)
-                        ? params.terms.join("\n")
-                        : ""}
-                      rows={6}
-                      onChange={(e) =>
-                        setParams({
-                          ...params,
-                          terms: e.target.value
-                            .split("\n")
-                            .map((t) => t.trim())
-                            .filter((t) => t.length > 0),
-                        })
-                      }
-                      placeholder="misoginia\nódio contra mulheres\nviolência de gênero"
-                    />
-                  </Field>
-                  <Field label="Agrupar por dimensão">
-                    <select
-                      value={params.dimension || "platform"}
-                      onChange={(e) =>
-                        setParams({ ...params, dimension: e.target.value })
-                      }
-                    >
-                      <option value="platform">Plataforma</option>
-                      <option value="layer1">Camada 1 · Classificação</option>
-                      <option value="layer2">Camada 2 · Categoria</option>
-                      <option value="collection">Coleta</option>
-                    </select>
-                  </Field>
-                </>
-              )}
+              {method==="dictionary" && <DatasetDictionaryFields params={params} onChange={setParams} dimensions={dimensionOptions}/>}
               {method === "contrast" && (
                 <>
                   <Field label="Nome do recorte A">
@@ -1057,23 +917,17 @@ export function Wizard({ userId }: { userId: string }) {
                       dois recortes.
                     </small>
                   </Field>
-                  <Notice>
-                    O recorte B será definido pelos mesmos filtros de plataforma,
-                    período e camadas que você selecionou na Etapa 1, mas aplicado
-                    aos mesmos documentos do dataset. Para comparar recortes
-                    verdadeiramente distintos, crie duas análises separadas e use
-                    a exportação/importação de resultados.
-                  </Notice>
+                  <fieldset><legend>Filtros do recorte B</legend><p>Sem filtros, o recorte B inclui toda a base.</p>
+                    <FilterChoices meta={meta} filters={params.contrast_filters||{}} onChange={(key,value)=>{
+                      const next={...params.contrast_filters};
+                      if(value==="" || Array.isArray(value)&&!value.length)delete next[key];else next[key]=value;
+                      if(key==="layer2" && !listValue(next.layer2).length) delete next.layer2_exclusive;
+                      setParams({...params,contrast_filters:next});
+                    }}/>
+                    {["start_date","end_date","keyword"].filter(k=>k==="keyword"||hasDate).map(key=><Field key={key} label={key==="keyword"?"Palavra no recorte B":key==="start_date"?"Data inicial do recorte B":"Data final do recorte B"}><input type={key==="keyword"?"text":"date"} value={params.contrast_filters?.[key]||""} onChange={e=>{const next={...params.contrast_filters};if(e.target.value)next[key]=e.target.value;else delete next[key];setParams({...params,contrast_filters:next});}}/></Field>)}
+                  </fieldset>
                 </>
               )}
-              <details>
-                <summary>Parâmetros completos desta execução</summary>
-                <pre>{JSON.stringify(params, null, 2)}</pre>
-                <p>
-                  Configurações iniciais visíveis: revise a adequação à sua
-                  pesquisa antes de executar.
-                </p>
-              </details>
             </div>
             {method === "network" && (
               <Notice>
@@ -1090,8 +944,8 @@ export function Wizard({ userId }: { userId: string }) {
                 pesquisador na configuração do servidor.
               </Notice>
             )}
-            {!["descriptive", "network"].includes(method) && (
-              <div className="stopwords">
+            {!["descriptive", "network","dictionary"].includes(method) && (
+              <details className="stopwords"><summary>Palavras ignoradas · {stops.length}</summary>
                 <div className="panel-title">
                   <h3>Stopwords desta execução</h3>
                   <button
@@ -1102,8 +956,7 @@ export function Wizard({ userId }: { userId: string }) {
                   </button>
                 </div>
                 <p>
-                  A lista afeta apenas esta análise e será registrada
-                  integralmente.
+                  {method==="concordance"?"A lista vale apenas para as colocações.":"A lista será registrada com esta execução."}
                 </p>
                 <div className="tags">
                   {stops.map((w) => (
@@ -1118,40 +971,24 @@ export function Wizard({ userId }: { userId: string }) {
                     </span>
                   ))}
                 </div>
-                <div className="inline">
-                  <input
-                    value={word}
-                    onChange={(e) => setWord(e.target.value)}
-                    placeholder="Adicionar palavra"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (word.trim()) addStopwords(word);
-                        setWord("");
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      if (word.trim()) addStopwords(word);
-                      setWord("");
-                    }}
-                  >
-                    Adicionar
-                  </Button>
-                </div>
-                <Field label="Adicionar várias palavras de uma vez">
-                  <textarea value={pastedWords} onChange={(e) => setPastedWords(e.target.value)} placeholder="Cole palavras separadas por vírgula, espaço ou linha" rows={3} />
-                </Field>
-                <Button type="button" variant="outline" disabled={!pastedWords.trim()} onClick={() => { addStopwords(pastedWords); setPastedWords(""); }}>Adicionar lista</Button>
-                {method==="lexical"&&<><Button type="button" variant="outline" disabled={busy||!dataset} onClick={previewFrequentTerms}>Ver palavras mais frequentes (amostra)</Button>{sampleTerms.length>0&&<div><p>Primeiros 100 documentos do recorte; frequência aproximada para ajustar a lista antes da execução.</p><div className="tags">{sampleTerms.filter(({term})=>!stops.includes(term)).map(({term,count})=><button key={term} type="button" onClick={()=>addStopwords(term)} title="Ignorar este termo">{term} · {count} ×</button>)}</div></div>}</>}
-              </div>
+                <Field label="Adicionar palavras"><textarea value={word} onChange={e=>setWord(e.target.value)} rows={2} placeholder="Separe por espaço, linha, vírgula ou ponto e vírgula"/></Field>
+                <Button type="button" variant="outline" disabled={!word.trim()} onClick={()=>{addStopwords(word);setWord("");}}>Adicionar</Button>
+                {method==="lexical" && <>
+                  <Button type="button" variant="outline" onClick={()=>setSuggestionsOpen(true)}>Sugerir palavras do recorte</Button>
+                  {suggestionsOpen && <>
+                    <p role="status">{sampleSize===null?"Consultando uma amostra aleatória…":"Amostra aleatória de "+sampleSize.toLocaleString("pt-BR")+" documentos."}</p>
+                    <label><input type="checkbox" checked={showFrequency} onChange={e=>setShowFrequency(e.target.checked)}/>Mostrar frequência na amostra</label>
+                    <div className="tags">{sampleTerms.filter(t=>!stops.includes(t.term)).map(({term,count})=><button type="button" key={term} onClick={()=>addStopwords(term)}>{term}{showFrequency?" · "+count:""}</button>)}</div>
+                    <Button type="button" variant="outline" disabled={!sampleTerms.some(t=>!stops.includes(t.term))} onClick={()=>addStopwords(sampleTerms.map(t=>t.term).join(" "))}>Adicionar todas</Button>
+                    <Button type="button" variant="outline" disabled={sampleTerms.length<suggestionCount||suggestionCount>=100} onClick={()=>setSuggestionCount(n=>Math.min(n+20,100))}>Ver mais</Button>
+                  </>}
+                </>}
+              </details>
             )}
             </div>
             <aside className="wizard-context" aria-label="Resumo do recorte e ajuda dos parâmetros">
               <h3>Resumo da análise</h3>
-              <dl><dt>Base</dt><dd>{datasets.find((item:any)=>item.id===dataset)?.display_name||'Selecione uma base'}</dd><dt>Período</dt><dd>{filters.start_date||'Início disponível'} a {filters.end_date||'Fim disponível'}</dd><dt>Documentos</dt><dd>{preview?`${(preview.total??preview.count??0).toLocaleString('pt-BR')} no recorte`:'Atualize a prévia após mudar os filtros'}</dd><dt>Método</dt><dd>{methodNames[method]||method}</dd><dt>Parâmetros</dt><dd>{method==='descriptive'?`Série por ${params.period==='day'?'dia':params.period==='year'?'ano':'mês'}; cruzamento por ${crossDimensions.map(d=>dimensionNames[d]||d).join(' e ')}`:method==='wordscores'?`${Object.keys(params.references||{}).length} textos e ${(params.reference_groups||[]).length} grupos de referência`:`${Object.keys(params).length} configuração(ões)`}</dd></dl>
+              <dl><dt>Base</dt><dd>{datasets.find((item:any)=>item.id===dataset)?.display_name||'Selecione uma base'}</dd><dt>Período</dt><dd>{displayDate(filters.start_date)||'Início disponível'} a {displayDate(filters.end_date)||'Fim disponível'}</dd><dt>Documentos</dt><dd>{preview?`${(preview.total??preview.count??0).toLocaleString('pt-BR')} no recorte`:'Consultando documentos…'}</dd><dt>Método</dt><dd>{analysisName}</dd><dt>Parâmetros</dt><dd>{method==='descriptive'?descriptiveQuestion:method==='wordscores'?`${Object.keys(params.references||{}).length} textos e ${(params.reference_groups||[]).length} grupos de referência`:`${Object.keys(params).length} configuração(ões)`}</dd></dl>
               <div className="wizard-context-help" role="status"><strong>{focusedParameter}</strong><p>{parameterHelp[focusedParameter]||'Esta escolha será registrada com o resultado para permitir conferência e reprodução.'}</p></div>
             </aside>
           </div>
@@ -1170,10 +1007,10 @@ export function Wizard({ userId }: { userId: string }) {
               <dt>Dataset</dt>
               <dd>{datasets.find((d) => d.id === dataset)?.display_name}</dd>
               <dt>Método</dt>
-              <dd>{methodNames[method] || method}</dd>
+              <dd>{analysisName}</dd>
               {method==="descriptive"&&<><dt>Pergunta respondida</dt><dd>{descriptiveQuestion}</dd></>}
               <dt>Documentos</dt>
-              <dd>{preview?.total ?? preview?.count ?? "Prévia necessária"}</dd>
+              <dd>{preview ? (preview.total??preview.count).toLocaleString("pt-BR") : "Consultando documentos…"}</dd>
               <dt>Filtros</dt>
               <dd>
                 {Object.keys(filters).length ? (
@@ -1198,7 +1035,7 @@ export function Wizard({ userId }: { userId: string }) {
                             ? value
                               ? "Sim"
                               : "Não"
-                            : researchLabel(value)}
+                            : key.endsWith("_date") ? displayDate(String(value)) : researchLabel(value)}
                       </li>
                     ))}
                   </ul>
@@ -1209,7 +1046,7 @@ export function Wizard({ userId }: { userId: string }) {
               <dt>Parâmetros</dt>
               <dd>
                 <dl className="parameter-summary">
-                  {Object.entries(params)
+                  {Object.entries(effectiveParams)
                     .filter(([k]) => k !== "stopwords")
                     .map(([k, v]) => (
                       <div key={k}>
@@ -1219,7 +1056,7 @@ export function Wizard({ userId }: { userId: string }) {
                     ))}
                 </dl>
               </dd>
-              {!["descriptive", "network"].includes(method) && (
+              {!["descriptive", "network","dictionary"].includes(method) && (
                 <>
                   <dt>Palavras ignoradas</dt>
                   <dd>
@@ -1242,10 +1079,7 @@ export function Wizard({ userId }: { userId: string }) {
                 Editar parâmetros
               </Button>
             </div>
-            <Notice>
-              As classificações existentes serão utilizadas como filtros. Os
-              resultados computacionais exigem interpretação do pesquisador.
-            </Notice>
+            {meta?.fields?.some((field:string)=>field.startsWith("layer")) && <p>{datasets.find(d=>d.id===dataset)?.adapter_config?.source_kind==="csv" ? "As categorias correspondem às colunas selecionadas no CSV." : "As categorias vêm de classificação automática. Taxa de erro validada para este recorte: indisponível."}</p>}
           </>
         )}
         <div className="wizard-actions">
@@ -1259,10 +1093,12 @@ export function Wizard({ userId }: { userId: string }) {
           </Button>
           <span role="status">
             {step === 0
-              ? !dataset
+              ? showCsv
+                ? "Importe o CSV para definir o recorte."
+                : !dataset
                 ? "Selecione uma base para começar."
                 : !preview
-                  ? "Pré-visualize os documentos para continuar."
+                  ? "Consultando o recorte…"
                   : !(preview.total ?? preview.count)
                     ? "Nenhum documento. Ajuste os filtros e consulte novamente."
                     : "Recorte conferido. Escolha o método na próxima etapa."
@@ -1274,9 +1110,9 @@ export function Wizard({ userId }: { userId: string }) {
           </span>
           <Button
             disabled={
-              busy ||
-              (step === 0 && !(preview?.total ?? preview?.count)) ||
-              (step >= 2 && !scalingValid) ||
+              busy || !preview || previewBusy ||
+              (step === 0 && (showCsv || !(preview?.total ?? preview?.count))) ||
+              (step >= 2 && (!scalingValid || (method==="concordance" && !params.target_term?.trim()) || (method==="dictionary" && !(params.dictionaries || [{terms:params.terms}]).every((d:any)=>d.terms?.length)))) ||
               (step === 1 && !available(method))
             }
             onClick={() => (step < 3 ? setStep(step + 1) : execute())}

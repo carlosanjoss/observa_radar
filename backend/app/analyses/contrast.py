@@ -43,14 +43,15 @@ def contrast(records_a: list[dict], records_b: list[dict], parameters: dict) -> 
         fa = freq_a.get(term, 0)
         fb = freq_b.get(term, 0)
         # Proporção por documento (frequência relativa)
-        pa = fa / max(1, docs_a)
-        pb = fb / max(1, docs_b)
+        da, db = docs_a_with[term], docs_b_with[term]
+        pa = da / max(1, docs_a)
+        pb = db / max(1, docs_b)
         # Diferença absoluta de proporção
         diff = pa - pb
         # Razão de chances simplificada (com suavização de Laplace)
-        odds_a = (fa + 1) / max(1, docs_a - fa + 1)
-        odds_b = (fb + 1) / max(1, docs_b - fb + 1)
-        odds_ratio = odds_a / max(0.001, odds_b)
+        odds_a = (da + 1) / (docs_a - da + 1)
+        odds_b = (db + 1) / (docs_b - db + 1)
+        odds_ratio = odds_a / odds_b
         results.append({
             "term": term,
             "freq_a": fa,
@@ -65,7 +66,7 @@ def contrast(records_a: list[dict], records_b: list[dict], parameters: dict) -> 
         })
 
     # Ordena por diferença absoluta decrescente
-    results.sort(key=lambda x: abs(x["difference"]), reverse=True)
+    results.sort(key=lambda x: (-abs(x["difference"]), x["term"]))
     results = results[:top_n]
 
     return {

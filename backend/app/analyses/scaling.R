@@ -16,7 +16,7 @@ if (p$method == 'wordscores') {
   positions <- as.numeric(estimates)
 } else {
   direction <- match(p$direction, p$units)
-  fit <- textmodel_wordfish(x, dir=direction)
+  fit <- if (length(direction) == 2) textmodel_wordfish(x, dir=direction) else textmodel_wordfish(x)
   positions <- as.numeric(fit$theta)
 }
 out <- list(positions=data.frame(unit=p$units, position=positions), versions=list(R=R.version.string, quanteda=as.character(packageVersion('quanteda')), quanteda.textmodels=as.character(packageVersion('quanteda.textmodels'))))

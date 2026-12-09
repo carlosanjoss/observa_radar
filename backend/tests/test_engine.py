@@ -43,8 +43,10 @@ def test_fingerprint_detects_source_change(records):
     records[0]['text']='texto atualizado'
     assert a != run_analysis(records,'descriptive',{})['provenance']['corpus_sha256']
 
-def test_same_layer_crossing_counts_joint_labels_once(records):
+def test_crossing_requires_distinct_dimensions_and_deduplicates_labels(records):
     records[0]['layer2']=['A','B','A']
-    r=run_analysis(records,'descriptive',{'cross_dimensions':['layer2','layer2']})
+    with pytest.raises(ValueError):
+        run_analysis(records,'descriptive',{'cross_dimensions':['layer2','layer2']})
+    r=run_analysis(records,'descriptive',{'cross_dimensions':['platform','layer2']})
     counts={(row['row'],row['column']):row['count'] for row in r['contingency']}
-    assert counts['A','B']==1 and counts['A','A']==2
+    assert counts['Twitter','A']==1 and counts['Twitter','B']==1

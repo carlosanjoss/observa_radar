@@ -13,11 +13,14 @@ GROUP_FILTERS = ('platform', 'layer2', 'start_date', 'end_date', 'keyword')
 
 def _group_matches(record, group):
     if group.get('platform') and record.get('platform') != group['platform']: return False
-    if group.get('layer2') and group['layer2'] not in (record.get('layer2') or []): return False
+    if group.get('layer2'):
+        from .descriptive import values
+        if group['layer2'] not in values(record.get('layer2')): return False
     stamp = record.get('created_at')
     if group.get('start_date') or group.get('end_date'):
         if not stamp: return False
-        day = stamp.date() if isinstance(stamp, datetime) else date.fromisoformat(str(stamp)[:10])
+        from .descriptive import local_day
+        day = date.fromisoformat(local_day(stamp))
         if group.get('start_date') and day < date.fromisoformat(group['start_date']): return False
         if group.get('end_date') and day > date.fromisoformat(group['end_date']): return False
     if group.get('keyword') and group['keyword'].casefold() not in str(record.get('text') or '').casefold(): return False
@@ -45,6 +48,8 @@ def run(records, method, p):
     if not executable: raise ValueError('Runtime R/quanteda não disponível para escalonamento.')
     unit = p.get('unit', 'document')
     if unit not in ('document','author'): raise ValueError('Unidade de escalonamento inválida.')
+    from .units import public_key, public_parameters
+    p = public_parameters(p)
     groups = defaultdict(list)
     words=p.get('stopwords',DEFAULT_STOPWORDS)
     if not isinstance(words,list) or any(not isinstance(w,str) for w in words):raise ValueError('Stopwords devem ser uma lista de palavras.')
@@ -57,6 +62,7 @@ def run(records, method, p):
         t=tokens(r.get('text',''),stops)
         key = unit_key(r,unit,p.get('unit_identity','legacy_author'))
         if key is None: raise ValueError('Há documentos sem identificador da unidade selecionada.')
+        key = public_key(key,unit)
         groups[str(key)].extend(t)
         for group in reference_groups:
             if _group_matches(r,group):group_members[group['id']].add(str(key))
@@ -78,8 +84,8 @@ def run(records, method, p):
                 references[key]=float(group['position'])
         if len(references)<2 or len(set(references.values()))<2: raise ValueError('Informe pelo menos duas referências com posições distintas.')
     direction = p.get('direction')
-    if method == 'wordfish' and (not isinstance(direction,list) or len(direction)!=2 or direction[0]==direction[1] or any(str(k) not in groups for k in direction)):
-        raise ValueError('Wordfish exige duas unidades distintas para definir a orientação da escala.')
+    if method == 'wordfish' and direction and (not isinstance(direction,list) or len(direction)!=2 or direction[0]==direction[1] or any(str(k) not in groups for k in direction)):
+        raise ValueError('Selecione dois textos distintos do recorte para orientar a escala, ou deixe a orientação automática.')
     payload = {'method':method, 'units':list(groups), 'texts':[' '.join(v) for v in groups.values()], 'references':references, 'direction':direction, 'seed':int(p.get('seed',42))}
     completed = subprocess.run([executable, str(Path(__file__).with_suffix('.R'))], input=json.dumps(payload), text=True, encoding='utf-8', capture_output=True, timeout=1800, check=False)
     if completed.returncode: raise ValueError('quanteda não concluiu o ajuste. Verifique vocabulário, referências e dependências do runtime R.')
@@ -93,11 +99,11 @@ def run(records, method, p):
     result['unit'] = unit
     result['unit_identity'] = p.get('unit_identity','legacy_author')
     for position in result.get('positions',[]):
-        position['label']=p.get('reference_labels',{}).get(str(position.get('unit')),str(position.get('unit')))
+        position['label']=str(position.get('unit')) if unit=='author' else 'ID '+str(position.get('unit'))
     result['references'] = references
     if reference_groups:
         result['reference_groups']=[{**group,'document_count':len(group_members[group['id']])} for group in reference_groups]
     result['direction'] = direction
-    result['notes'] = ['Escalas não recebem interpretações políticas automáticas. Wordscores usa previsão não reescalonada; Wordfish usa orientação explicitamente escolhida.']
+    result['notes'] = ['Escalas não recebem interpretações políticas automáticas. Wordscores usa previsão não reescalonada; O sinal da escala Wordfish depende da orientação; ele pode ser invertido para a leitura.']
     if unit=='author':result['notes'].append('Autores são agrupados pelo nome armazenado. Homônimos podem ser unidos; variantes podem separar uma pessoa. Novas análises também distinguem plataformas.')
     return result

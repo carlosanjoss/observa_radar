@@ -144,7 +144,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
     : [];
   const relations = [...eligibleEdges]
     .filter((e) => String(e.source) === focus || String(e.target) === focus)
-    .sort((a, b) => b.weight - a.weight);
+    .sort((a,b)=>association==='pmi' ? (b.pmi??-Infinity)-(a.pmi??-Infinity) : b.weight-a.weight);
   const caption = `Plataforma: ${platform || "todas"} · Tipo: ${interaction || "todos"} · Vizinhança: ${neighbors && focus ? "sim" : "não"} · ${nodes.length} de ${data.nodes?.length || 0} nós · ${edges.length} de ${data.edges?.length || 0} arestas · peso mínimo ${minimum}${focus ? " · destaque: " + labels.get(focus) : ""}`;
   return (
     <>
@@ -182,7 +182,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
       <div className="graph-controls">
         {!!platforms.length && <label>Plataforma da rede<select aria-label="Plataforma da rede" value={platform} onChange={e=>{setPlatform(e.target.value);setFocus('');setRelationPage(0);}}><option value="">Todas</option>{platforms.map(p=><option key={p}>{p}</option>)}</select></label>}
         {!!interactionTypes.length && <label>Tipo de interação<select aria-label="Tipo de interação" value={interaction} onChange={e=>{setInteraction(e.target.value);setRelationPage(0);}}><option value="">Todos</option>{interactionTypes.map(t=><option key={t}>{t}</option>)}</select></label>}
-        <label className="network-neighborhood"><input type="checkbox" checked={neighbors} onChange={e=>setNeighbors(e.target.checked)}/>Somente vizinhos do termo selecionado</label>
+        <label className="network-neighborhood"><input type="checkbox" checked={neighbors} onChange={e=>setNeighbors(e.target.checked)}/>Somente vizinhos (palavras ligadas diretamente ao termo selecionado)</label>
         <label>
           Nós exibidos
           <select
@@ -383,15 +383,15 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
           <h4>Relações de {active.label || active.id}</h4>
           <p>
             {relations.length} vínculos do tipo selecionado, inclusive fora da
-            figura. O peso mínimo visual não filtra esta tabela.
+            figura. O peso mínimo visual não filtra esta tabela. {!data.directed && 'Peso conta coocorrências. PMI compara a associação observada com a esperada se os termos fossem independentes.'}
           </p>
           <div className="result-table-scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Origem</th>
-                  <th>Destino</th>
-                  <th>Peso</th>
+                  <th>{data.directed?'Origem':'Palavra 1'}</th>
+                  <th>{data.directed?'Destino':'Palavra 2'}</th>
+                  <th title="Número de coocorrências ou interações">Peso</th>
                   {!data.directed&&data.display_edges&&<th>PMI</th>}
                 </tr>
               </thead>

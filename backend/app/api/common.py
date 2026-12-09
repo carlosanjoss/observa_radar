@@ -21,7 +21,16 @@ from app.datasets.adapter import DatasetAdapter, discover
 def public_user(user): return {k: getattr(user,k) for k in ('id','name','email','role','is_active','created_at','last_login_at','updated_at')}
 
 
-def obj(row): return {c.name: getattr(row,c.name) for c in row.__table__.columns}
+def obj(row):
+    values = {c.name:getattr(row,c.name) for c in row.__table__.columns}
+    if isinstance(row,AnalysisRun) and row.analysis_type in ('wordscores','wordfish'):
+        from app.analyses.units import public_parameters, public_result
+        values['parameters']=public_parameters(row.parameters)
+        values['result']=public_result(row.result)
+    if isinstance(row,AnalysisRun) and row.analysis_type=='network':
+        from app.analyses.units import public_network
+        values['result']=public_network(row.result)
+    return values
 
 
 def audit(db, user, action, resource=None, details=None):

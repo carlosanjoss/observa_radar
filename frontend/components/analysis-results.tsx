@@ -58,7 +58,7 @@ import ResultCharts from "./result-charts";
 import ResetPassword from "./reset-password";
 import ExportMenu from "./export-menu";
 import DocumentList from "./document-list";
-import CorpusSummary from "./corpus-summary";
+import CorpusSummary, {fieldLabel,readable} from "./corpus-summary";
 import { ResearchTools } from './projects';
 import TopicReview from './topic-review';
 import { loadAccountState, saveAccountState } from '@/lib/account-state';
@@ -429,7 +429,7 @@ export function Results({ id, user }: { id: string; user: User }) {
     setTopicLoading(true);
     setTopicDocs([]);
     api(
-      `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/documents?page=${topicPage}&page_size=20`,
+      `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/documents?page=${topicPage}&page_size=20&order=score_desc`,
     )
       .then((r) => {
         if (active) {
@@ -451,8 +451,9 @@ export function Results({ id, user }: { id: string; user: User }) {
     return (
       <>{error ? <Notice>{error}</Notice> : <Loader2 className="spin" />}</>
     );
-  const data = result?.result || result?.data || result || {};
-  data.analysis_id = id;
+  const stored = result?.result || result?.data || result || {};
+  const topicName=(t:any)=>[...(run.validations||[])].filter(v=>String(v.topic_id)===String(t.id??t.topic_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]?.human_label || ((t.id??t.topic_id)===-1?"Sem tópico":"Tópico "+(Number(t.id??t.topic_id)+1));
+  const data = {...stored, analysis_id:id, applied_filters:run.filters, topics:stored.topics?.map((t:any)=>({...t,algorithmic_topic:topicName(t)}))};
   const topics = data.topics || [];
   async function selectTopic(t: any) {
     setTopic(t);
@@ -477,6 +478,7 @@ export function Results({ id, user }: { id: string; user: User }) {
           </p>
         </div>
         <div className="inline">
+          <Link className="button" href={"/analyses/new?reconfigure="+encodeURIComponent(id)}>Reconfigurar</Link>
           <Button
             variant="outline"
             onClick={async () => {
@@ -489,7 +491,7 @@ export function Results({ id, user }: { id: string; user: User }) {
             }}
           >
             <RefreshCw size={15} />
-            Reproduzir
+            Repetir configuração original
           </Button>
           {run.status === "completed" && result && (
             <Button variant="outline" disabled={!viewReady} onClick={async()=>{try{await saveAccountState('view:'+id,view);setViewMessage('Visualização salva na sua conta.');}catch(e:any){setViewMessage(e.message);}}}>Salvar visualização</Button>
@@ -528,7 +530,7 @@ export function Results({ id, user }: { id: string; user: User }) {
               : topics.length
                 ? "Tópicos encontrados"
                 : data.terms
-                  ? "Termos encontrados"
+                  ? (run.analysis_type==="dictionary"?"Termos pesquisados":"Termos encontrados")
                   : "Método"}
           </span>
           <strong className="small-value">
@@ -576,10 +578,10 @@ export function Results({ id, user }: { id: string; user: User }) {
         </div>
       )}
       {run.status === "failed" && (
-        <Notice>
+        <div role="alert" className="analysis-error">
           {run.error ||
             "Não foi possível concluir a análise. Consulte o administrador."}
-        </Notice>
+        </div>
       )}
       {['failed','cancelled'].includes(run.status) && <Button onClick={async()=>{try {const r=await post(`/analyses/${id}/retry`);router.push('/analyses/'+r.id);}catch(e:any){setError(e.message);}}}>Tentar novamente em uma nova execução</Button>}
       {run.status==='failed'&&<div className="failure-guidance"><p>Tentar novamente mantém os parâmetros e o corpus preservado. Se a falha estiver relacionada ao vocabulário, às referências ou à orientação, revise essas escolhas antes de executar de novo.</p><Link href="/analyses/new">Criar análise com outro recorte ou parâmetros →</Link></div>}
@@ -622,29 +624,7 @@ export function Results({ id, user }: { id: string; user: User }) {
                   <dl>
                     {Object.entries(values || {}).map(([key, value]) => (
                       <div key={key}>
-                        <dt>
-                          {dimensionNames[key] ||
-                            (
-                              {
-                                stopwords: "Stopwords",
-                                start_date: "Data inicial",
-                                end_date: "Data final",
-                                keyword: "Palavra-chave",
-                                period: "Agrupamento temporal",
-                                n_topics: "Número de tópicos",
-                                seed: "Semente",
-                                unit: "Unidade de análise",
-                              } as any
-                            )[key] ||
-                            key.replaceAll("_", " ")}
-                        </dt>
-                        <dd>
-                          {Array.isArray(value)
-                            ? value.join(", ")
-                            : typeof value === "object"
-                              ? JSON.stringify(value)
-                              : String(value)}
-                        </dd>
+                        <dt>{fieldLabel(key)}</dt><dd>{key==="stopwords"?<details><summary>{Array.isArray(value)?value.length:0} palavras ignoradas</summary>{readable(value)}</details>:readable(value)}</dd>
                       </div>
                     ))}
                   </dl>
@@ -666,7 +646,7 @@ export function Results({ id, user }: { id: string; user: User }) {
             <h2>Resultado computacional e interpretação científica</h2>
             <p>
               Esta execução utiliza o método{" "}
-              <strong>{run.analysis_type}</strong> sobre o recorte registrado.
+              <strong>{methodNames[run.analysis_type] || run.analysis_type}</strong> sobre o recorte registrado.
               As classificações do pipeline Radar são dados de entrada,
               preservados sem nova inferência.
             </p>
@@ -721,7 +701,7 @@ export function Results({ id, user }: { id: string; user: User }) {
             <p className="chart-caption">
               {data.snapshot ? 'Textos do corpus preservado nesta execução. Mudanças na fonte não alteram esta consulta.' : 'Execução anterior à preservação do corpus: textos consultados na fonte atual; alterações posteriores podem mudar a contagem.'}
             </p>
-            {selection?.dimension!=="topic"&&<label className="field">Ordenar textos<select aria-label="Ordenar textos" value={docsOrder} onChange={(event)=>{setDocsOrder(event.target.value);setDocsPage(1);}}><option value="source">Ordem do corpus</option><option value="score_desc">Maior probabilidade de ódio do modelo</option><option value="score_asc">Menor probabilidade de ódio do modelo</option><option value="random">Ordem aleatória reproduzível</option></select></label>}
+            {run.execution?.snapshot_id && selection?.dimension!=="topic"&&<label className="field">Ordenar textos<select aria-label="Ordenar textos" value={docsOrder} onChange={(event)=>{setDocsOrder(event.target.value);setDocsPage(1);}}><option value="source">Ordem do corpus</option>{(run.has_probability ?? !!data.provenance?.adapter?.fields?.hate_probability) && <><option value="score_desc">Maior probabilidade de ódio do modelo</option><option value="score_asc">Menor probabilidade de ódio do modelo</option></>}<option value="random">Ordem aleatória reproduzível</option></select></label>}
             {docs.some((item:any)=>item.hate_probability!=null)&&<p className="chart-caption">A probabilidade vem da coluna hate_probability da classificação BERT. Ela expressa a confiança do modelo para este texto; a taxa de erro exige comparação com rótulos humanos. Registros sem pontuação aparecem ao final.</p>}
             {docsError ? (
               <Notice>{docsError}</Notice>
@@ -743,8 +723,8 @@ export function Results({ id, user }: { id: string; user: User }) {
             <TopicReview data={data} onSelect={selectTopic}/>
             {topic ? (
               <>
-                <span className="eyebrow">RESULTADO DO MODELO</span>
-                <h2>Tópico {topic.topic_id ?? topic.id}</h2>
+                {tab==="Tópicos" && <><span className="eyebrow">RESULTADO DO MODELO</span>
+                <h2>{topicName(topic)}</h2>
                 <p>
                   {topic.count ?? "—"} documentos ·{" "}
                   {topic.proportion != null
@@ -752,11 +732,11 @@ export function Results({ id, user }: { id: string; user: User }) {
                     : ""}
                 </p>
                 <h3>Palavras associadas ao tópico</h3>
-                <DataTable rows={topic.terms || []} />
+                <p>Pesos relativos dentro deste tópico.</p>{(topic.terms||[]).map((t:any)=><div key={t.term}>{t.term} <meter value={t.weight} max={Math.max(...topic.terms.map((x:any)=>x.weight),0.000001)}/> {formatNumber(t.weight)}</div>)}
                 <details>
                   <summary>Detalhes computacionais do tópico</summary>
                   <pre>{JSON.stringify(topic, null, 2)}</pre>
-                </details>
+                </details></>}
                 <h3>Textos associados</h3>
                 <p>
                   {topicTotal} documentos atribuídos a este tópico. Consulte os
@@ -772,8 +752,7 @@ export function Results({ id, user }: { id: string; user: User }) {
                   setPage={setTopicPage}
                   next={!topicLoading && topicPage * 20 < topicTotal}
                 />
-                <hr />
-                <span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
+                {tab==="Validação" && <><h2>{topicName(topic)}</h2><span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
                 <h3>Interpretações registradas</h3>
                 {(run.validations || [])
                   .filter(
@@ -828,7 +807,7 @@ export function Results({ id, user }: { id: string; user: User }) {
                   }}
                 >
                   Salvar interpretação
-                </Button>
+                </Button></>}
               </>
             ) : (
               <Empty

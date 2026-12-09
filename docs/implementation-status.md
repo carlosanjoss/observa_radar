@@ -1,5 +1,13 @@
 # Estado verificado da implementação
 
+## Base eleitoral disponível — 02/12/2026
+
+`public.periodo_eleicoes_1_turno_bert` voltou à lista de bases como **Eleições 2026**. O cadastro mantém as 19 análises históricas vinculadas, preserva o mapeamento NLI existente e acrescenta a coluna `hate_probability`. A rotina de registro não arquiva mais a base em execuções futuras. A aplicação usa a tabela BERT já autorizada para leitura; nenhuma linha da fonte científica ou privilégio do banco foi alterado.
+
+Novas análises nessa base recebem por padrão o período de publicação de 30/09 a 31/10/2026, interpretado no calendário de `America/Sao_Paulo`; o pesquisador pode alterá-lo. A tabela completa tem 2.568.638 linhas, incluindo publicações até 03/11 e 1.574 registros de inferência com status `empty`. A prévia autenticada retornou 2.544.482 documentos no período padrão. Esses números descrevem a tabela e o recorte, não a quantidade de textos de ódio.
+
+Após a publicação local, passaram 55 testes de backend, 31 de interface, compilação de produção e a verificação autenticada de lista, metadados, resumo e prévia da nova base. Backend saudável, worker ativo e `/api/health` respondeu HTTP 200 em `localhost:3000`.
+
 ## Recorte eleitoral e probabilidade BERT — 25/11/2026
 
 O período eleitoral informado pelo pesquisador foi registrado como `30/09/2026–31/10/2026` na configuração da fonte `analise_bert_fonte` e aparece como atalho no assistente. O recorte usa `published_at >= 2026-09-30` e `< 2026-11-01`: inclui os dois dias por inteiro e exclui publicações sem data. A fonte científica permanece inalterada. A consulta somente leitura encontrou 2.717.975 registros datados no intervalo; a contagem é da tabela fonte, antes de filtros adicionais e não representa uma taxa de ódio.
@@ -93,7 +101,7 @@ Backend organizado em rotas de autenticação, datasets, análises, administraç
 - BERTopic configurado com MiniLM multilíngue e revisão fixada mediante autorização; a qualidade temática depende de validação científica. Sentimento e NER permanecem ocultos.
 - A rede da fonte completa está disponível. A qualidade da identidade depende da presença de IDs nativos de autor; o uso alternativo de nomes pode unir homônimos ou separar variantes. Referências-pai conflitantes são descartadas e informadas.
 - Camadas 3 e 4 são suportadas pelo adapter, mas seu mapeamento/junção no conjunto real exige definição científica. As views NLI foram identificadas, sem inferir equivalência automática com a tabela BERT.
-- Descritivas operam em lotes até 1 milhão de documentos; demais métodos mantêm limite de 100 mil. Alta cardinalidade e custo dos modelos ainda exigem dimensionamento.
+- O limite padrão de documentos é indefinido. Memória, tempo de execução e espaço para os snapshots continuam condicionando o tamanho de cada análise.
 - Novas execuções preservam o corpus e sua reprodução reutiliza o snapshot. Execuções antigas sem snapshot continuam dependentes da fonte atual.
 - Cancelamento encerra o cálculo isolado ao próximo checkpoint; consultas correntes à fonte podem aguardar seu timeout. Recuperação exige dez minutos sem atualização.
 - Redefinição é iniciada pelo administrador e o link é compartilhado por ele. Não existe envio de e-mail configurado.

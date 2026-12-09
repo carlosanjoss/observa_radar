@@ -11,6 +11,9 @@ CONFIG={
     'study_periods':[{'id':'eleitoral_2026','label':'Período eleitoral de 2026','start_date':'2026-09-30','end_date':'2026-10-31'}],
 }
 
+ELECTION_PERIOD={'id':'eleitoral_2026','label':'Período eleitoral de 2026','start_date':'2026-09-30','end_date':'2026-10-31'}
+ELECTION_FIELDS={'id':'bert_row_id','text':'text_normalized','text_normalized':'text_normalized','platform':'platform','created_at':'published_at','author':'author','url':'url','kind':'kind','native_source_id':'source_id','external_id':'external_id','post_external_id':'post_external_id','parent_external_id':'parent_external_id','layer1':'binary_label','layer2':'multilabel_labels','hate_probability':'hate_probability'}
+
 def register(db,user_id=None):
     inspector=inspect(source_engine())
     fks=inspector.get_foreign_keys('analise_bert_full','public')
@@ -22,15 +25,21 @@ def register(db,user_id=None):
     dataset.adapter_config=CONFIG;dataset.is_active=True
     adapter=DatasetAdapter(dataset)
     assert adapter.supports_network
-    # Preserve historical analyses and their original mappings; hide the retired
-    # dataset only from the picker for new work. Never change its source in place.
-    for previous in db.scalars(select(DatasetRegistry).where(DatasetRegistry.source_schema=='public',DatasetRegistry.source_table=='periodo_eleicoes_1_turno_bert')):
-        config=dict(previous.adapter_config)
-        if 'fields' not in config:config={'fields':config}
-        config['archived']=True
-        previous.adapter_config=config
+    election=db.scalar(select(DatasetRegistry).where(DatasetRegistry.source_schema=='public',DatasetRegistry.source_table=='periodo_eleicoes_1_turno_bert'))
+    if not election:
+        election=DatasetRegistry(source_schema='public',source_table='periodo_eleicoes_1_turno_bert');db.add(election)
+    election_config=dict(election.adapter_config or {})
+    election_config['fields']={**ELECTION_FIELDS,**election_config.get('fields',{}),'hate_probability':'hate_probability'}
+    election_config.pop('archived',None)
+    election_config['study_periods']=[ELECTION_PERIOD]
+    election_config['default_filters']={'start_date':ELECTION_PERIOD['start_date'],'end_date':ELECTION_PERIOD['end_date']}
+    election_config['date_timezone']='America/Sao_Paulo'
+    election.display_name='Eleições 2026'
+    election.adapter_config=election_config
+    election.is_active=True
+    DatasetAdapter(election)
     db.flush()
-    db.add(AuditLog(user_id=user_id,action='REGISTER_CONFIRMED_SOURCE',resource_id=dataset.id,details={'source_table':'analise_bert_fonte','classification_table':'analise_bert_full','source_unchanged':True}))
+    db.add(AuditLog(user_id=user_id,action='REGISTER_CONFIRMED_SOURCE',resource_id=dataset.id,details={'source_table':'analise_bert_fonte','classification_table':'analise_bert_full','election_table':'periodo_eleicoes_1_turno_bert','source_unchanged':True}))
     db.commit()
     return dataset
 
@@ -39,5 +48,6 @@ if __name__=='__main__':
         user=db.scalar(select(User).where(User.role=='ADMIN').order_by(User.created_at))
         dataset=register(db,user.id if user else None)
         print('Fonte registrada:',dataset.source_schema+'.'+dataset.source_table)
+        print('Base eleitoral disponível: public.periodo_eleicoes_1_turno_bert.')
         print('Classificações existentes: analise_bert_full, junção única original_id → id.')
         print('Nenhuma tabela científica alterada; histórico anterior preservado.')

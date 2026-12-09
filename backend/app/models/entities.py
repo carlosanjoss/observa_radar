@@ -134,6 +134,17 @@ class CorpusChunk(Base):
     position: Mapped[int]=mapped_column(Integer,primary_key=True)
     payload: Mapped[bytes]=mapped_column(LargeBinary)
 
+class ConcordanceOccurrence(Base):
+    __tablename__ = 'concordance_occurrences'
+    __table_args__ = {'schema': 'radar_app'}
+    analysis_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    left_neighbor: Mapped[str] = mapped_column(Text)
+    right_neighbor: Mapped[str] = mapped_column(Text)
+    example: Mapped[dict] = mapped_column(JSON)
+
 class RunLifecycle(Base):
     __tablename__='run_lifecycle'
     __table_args__={'schema':'radar_app'}

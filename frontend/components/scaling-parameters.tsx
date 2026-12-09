@@ -5,29 +5,61 @@ import {Button} from './ui/button';
 import {Field,Notice} from './shared';
 import {researchLabel} from '@/lib/research-labels';
 
-export function ScalingParameters({dataset,filters,method,params,metadata,onChange}:{dataset:string;filters:any;method:string;params:any;metadata?:any;onChange:(value:any)=>void}){
+export function ScalingParameters({dataset,filters,method,params,metadata,sourceAnalysis,onChange}:{dataset:string;filters:any;method:string;params:any;metadata?:any;sourceAnalysis?:string;onChange:(value:any)=>void}){
   const [items,setItems]=useState<any[]>([]);const [search,setSearch]=useState('');const [page,setPage]=useState(1);const [more,setMore]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
   const [chosen,setChosen]=useState('');const [position,setPosition]=useState('');
   const [group,setGroup]=useState({platform:'',layer2:'',start_date:'',end_date:'',keyword:''});
   const [groupPosition,setGroupPosition]=useState('');
   const unit=params.unit||'document';
-  async function load(p=1){setBusy(true);setError('');try{const r=await post('/corpus/units',{dataset_id:dataset,filters,unit,search,page:p,page_size:20});setItems(r.items||[]);setMore(!!r.has_more);setPage(p);}catch(e:any){setError(e.message)}finally{setBusy(false)}}
-  useEffect(()=>{setChosen('');load();},[unit,dataset]);
+  const [groupCounts,setGroupCounts]=useState<Record<string,{count:number;overlap:number}>>({});
+  const [groupError,setGroupError]=useState("");
+  const [selectedUnit,setSelectedUnit]=useState<any>(null);
+  const [pole,setPole]=useState(0);
+  useEffect(()=>{
+    let active=true;setBusy(true);setError("");
+    const timer=setTimeout(()=>{
+      post('/corpus/units',{dataset_id:dataset,filters,unit,search,page,page_size:20})
+        .then(r=>{if(active){setItems(r.items||[]);setMore(!!r.has_more);}})
+        .catch(e=>{if(active){setError(e.message);setItems([]);setMore(false);}})
+        .finally(()=>{if(active)setBusy(false);});
+    },200);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[dataset,filters,unit,search,page]);
+  useEffect(()=>{
+    const groups=params.reference_groups||[];
+    setGroupCounts({});setGroupError("");
+    if(!groups.length || method!=="wordscores")return;
+    let active=true;
+    post('/corpus/reference-groups',{dataset_id:dataset,filters,groups,source_analysis_id:sourceAnalysis||undefined})
+      .then(r=>{if(active)setGroupCounts(Object.fromEntries((r.groups||[]).map((g:any)=>[g.id,g])));})
+      .catch(e=>{if(active)setGroupError(e.message);});
+    return ()=>{active=false;};
+  },[dataset,filters,params.reference_groups,sourceAnalysis,method]);
+  function choose(item:any) {
+    setChosen(item.id);setSelectedUnit(item);
+    if(method==='wordfish'){
+      const direction=[...(params.direction||['',''])];direction[pole]=item.id;
+      onChange({...params,direction,reference_labels:{}});
+    }
+  }
   const references=params.references||{};
-  const labels=params.reference_labels||{};
-  function addReference(){const item=items.find(i=>i.id===chosen);if(!item||!position.trim()||!Number.isFinite(Number(position)))return;onChange({...params,unit_identity:'platform_author',references:{...references,[chosen]:Number(position)},reference_labels:{...labels,[chosen]:item.label},reference_lengths:{...(params.reference_lengths||{}),[chosen]:String(item.text||'').length}});setChosen('');setPosition('');}
+  const labels:Record<string,string> = Object.fromEntries(Object.keys(params.references||{}).map(id=>[id,"ID "+id]));
+  function addReference(){const item=selectedUnit;if(!item||!position.trim()||!Number.isFinite(Number(position)))return;onChange({...params,unit_identity:'platform_author',references:{...references,[chosen]:Number(position)},reference_labels:{...labels,[chosen]:"ID "+chosen},reference_lengths:{...(params.reference_lengths||{}),[chosen]:String(item.text||'').length}});setChosen('');setPosition('');}
   function addGroup(){if((params.reference_groups||[]).length>=20||!Object.values(group).some(Boolean)||!groupPosition.trim()||!Number.isFinite(Number(groupPosition))||((group.start_date&&group.end_date)&&group.start_date>group.end_date))return;onChange({...params,reference_groups:[...(params.reference_groups||[]),{...Object.fromEntries(Object.entries(group).filter(([,value])=>value)),id:crypto.randomUUID(),position:Number(groupPosition)}]});setGroup({platform:'',layer2:'',start_date:'',end_date:'',keyword:''});setGroupPosition('');}
   return <section className="scaling-picker"><h3>{method==='wordscores'?'Textos de referência':'Orientação da escala'}</h3>
-    <p>{method==='wordscores'?'Selecione pelo menos duas unidades do seu recorte e atribua posições distintas.':'Escolha duas unidades do recorte para orientar os extremos. O Wordfish estima as posições; esta escolha define apenas o sentido da escala.'}</p>
+    <p>{method==='wordscores'?'Escolha textos individuais ou grupos com posições conhecidas. Use números distintos, por exemplo −1 e +1 para os dois lados da escala.':'O Wordfish estima as posições automaticamente. Se quiser orientar os polos, selecione dois textos distintos.'}</p>
     {unit==='author'&&<p>Autores são agrupados por plataforma e nome armazenado. Homônimos e variações do nome exigem revisão do pesquisador.</p>}
-    <div className="inline"><Field label="Buscar unidades no recorte"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={unit==='author'?'Nome do autor':'ID ou trecho do texto'}/></Field><Button type="button" variant="outline" disabled={busy} onClick={()=>load()}>Buscar unidades</Button></div>
+    <Field label="Buscar unidades no recorte"><input value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} placeholder="ID ou trecho do texto"/></Field>
+    <p>A busca seleciona um texto individual. Para escolher grupos inteiros, use os filtros de grupo.</p>
+    {method==="wordfish" && <Field label="Polo a selecionar"><select value={pole} onChange={e=>setPole(Number(e.target.value))}><option value={0}>Texto do lado negativo</option><option value={1}>Texto do lado positivo</option></select></Field>}
     {error&&<Notice>{error}</Notice>}
+    {busy ? <p role="status">Buscando textos…</p> : <ul className="unit-results">{items.map(item=><li key={item.id}><strong>ID {item.id}{item.platform ? " · "+researchLabel(item.platform) : ""}</strong><p>{item.text}</p><Button variant="outline" type="button" aria-label={"Selecionar ID "+item.id} onClick={()=>choose(item)}>Selecionar</Button></li>)}</ul>}
     {method==='wordscores'?<>
-      <div className="form-grid"><Field label="Unidade de referência"><select value={chosen} onChange={e=>setChosen(e.target.value)}><option value="">Selecione uma unidade</option>{items.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select></Field>
+      <div className="form-grid">
       <Field label="Posição da referência"><input type="number" step="any" value={position} onChange={e=>setPosition(e.target.value)}/></Field></div>
-      {chosen&&<p>{items.find(i=>i.id===chosen)?.text}</p>}
+      {chosen&&<p>Selecionado: ID {chosen}</p>}
       <Button type="button" variant="outline" disabled={!chosen||!position.trim()||!Number.isFinite(Number(position))} onClick={addReference}>Adicionar referência</Button>
-      {Object.entries(references).map(([id,value])=><div className="permission-row" key={id}><span>{labels[id]||id} · posição {String(value)}</span><button type="button" className="text-button" onClick={()=>{const next={...references};const names={...labels};const lengths={...(params.reference_lengths||{})};delete next[id];delete names[id];delete lengths[id];onChange({...params,references:next,reference_labels:names,reference_lengths:lengths})}}>Remover referência</button></div>)}
+      {Object.entries(references).map(([id,value])=><div className="permission-row" key={id}><span>{"ID "+id} · posição {String(value)}</span><button type="button" className="text-button" onClick={()=>{const next={...references};const names={...labels};const lengths={...(params.reference_lengths||{})};delete next[id];delete names[id];delete lengths[id];onChange({...params,references:next,reference_labels:names,reference_lengths:lengths})}}>Remover referência</button></div>)}
       <div className="scaling-group-picker"><h4>Adicionar grupo de textos de referência</h4><p>Os filtros abaixo se combinam. Todos os documentos correspondentes receberão a posição informada. Use ao menos um filtro.</p>
         <div className="form-grid">
           <Field label="Plataforma do grupo"><select value={group.platform} onChange={e=>setGroup({...group,platform:e.target.value})}><option value="">Qualquer plataforma</option>{(metadata?.values?.platform||[]).map((value:string)=><option key={value} value={value}>{researchLabel(value)}</option>)}</select></Field>
@@ -38,13 +70,13 @@ export function ScalingParameters({dataset,filters,method,params,metadata,onChan
           <Field label="Posição do grupo"><input type="number" step="any" value={groupPosition} onChange={e=>setGroupPosition(e.target.value)}/></Field>
         </div>
         <Button type="button" variant="outline" disabled={(params.reference_groups||[]).length>=20||!Object.values(group).some(Boolean)||!groupPosition.trim()||!Number.isFinite(Number(groupPosition))||!!(group.start_date&&group.end_date&&group.start_date>group.end_date)} onClick={addGroup}>Adicionar grupo</Button>
-        {(params.reference_groups||[]).map((entry:any)=><div className="permission-row" key={entry.id}><span>{[entry.platform&&`Plataforma: ${researchLabel(entry.platform)}`,entry.layer2&&`Categoria: ${researchLabel(entry.layer2)}`,entry.start_date&&`De ${entry.start_date}`,entry.end_date&&`Até ${entry.end_date}`,entry.keyword&&`Palavra: ${entry.keyword}`].filter(Boolean).join(' · ')} · posição {entry.position}</span><button type="button" className="text-button" onClick={()=>onChange({...params,reference_groups:(params.reference_groups||[]).filter((item:any)=>item.id!==entry.id)})}>Remover grupo</button></div>)}
-        {(params.reference_groups||[]).length>0&&<small>A quantidade de documentos por grupo será registrada após a execução. Grupos vazios ou sobrepostos com posições diferentes interrompem o cálculo.</small>}
+        {(params.reference_groups||[]).map((entry:any)=><div className="permission-row" key={entry.id}><span>{[entry.platform&&`Plataforma: ${researchLabel(entry.platform)}`,entry.layer2&&`Categoria: ${researchLabel(entry.layer2)}`,entry.start_date&&`De ${entry.start_date}`,entry.end_date&&`Até ${entry.end_date}`,entry.keyword&&`Palavra: ${entry.keyword}`].filter(Boolean).join(' · ')} · posição {entry.position}{groupCounts[entry.id] ? " · "+groupCounts[entry.id].count.toLocaleString("pt-BR")+" documentos · "+groupCounts[entry.id].overlap.toLocaleString("pt-BR")+" em mais de um grupo" : ""}</span><button type="button" className="text-button" onClick={()=>onChange({...params,reference_groups:(params.reference_groups||[]).filter((item:any)=>item.id!==entry.id)})}>Remover grupo</button></div>)}
+        {(params.reference_groups||[]).length>0&&<small>{groupError || "As contagens consideram o recorte selecionado."} Grupos vazios ou sobrepostos com posições diferentes interrompem o cálculo.</small>}
       </div>
       {(Object.keys(references).length+(params.reference_groups||[]).length)>0&&(Object.keys(references).length+(params.reference_groups||[]).length)<3&&<Notice>Poucas referências podem deixar o posicionamento instável. Revise a cobertura dos polos antes de interpretar o resultado.</Notice>}
       {Object.values(params.reference_lengths||{}).some((length:any)=>Number(length)<80)&&<Notice>Há referência com menos de 80 caracteres; textos curtos podem produzir posições instáveis.</Notice>}
-    </>:<div className="form-grid">{[0,1].map(index=><Field key={index} label={index===0?'Unidade do extremo inicial':'Unidade do extremo final'}><select value={params.direction?.[index]||''} onChange={e=>{const direction=[...(params.direction||['',''])];direction[index]=e.target.value;const item=items.find(i=>i.id===e.target.value);onChange({...params,unit_identity:'platform_author',direction,reference_labels:{...labels,[e.target.value]:item?.label||e.target.value}})}}><option value="">Selecione uma unidade</option>{params.direction?.[index]&&!items.some(i=>i.id===params.direction[index])&&<option value={params.direction[index]}>{labels[params.direction[index]]||params.direction[index]}</option>}{items.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select></Field>)}</div>}
+    </>:<div><p>Texto do lado negativo: {params.direction?.[0]?"ID "+params.direction[0]:"sem orientação"}. Texto do lado positivo: {params.direction?.[1]?"ID "+params.direction[1]:"sem orientação"}.</p>{!!params.direction?.length&&<Button type="button" variant="outline" onClick={()=>onChange({...params,direction:[],reference_labels:{}})}>Limpar orientação</Button>}</div>}
     {!busy&&!items.length&&<p>Nenhuma unidade encontrada para essa busca.</p>}
-    <div className="inline"><Button type="button" variant="outline" disabled={busy||page===1} onClick={()=>load(page-1)}>Unidades anteriores</Button><span>Página {page}</span><Button type="button" variant="outline" disabled={busy||!more} onClick={()=>load(page+1)}>Mais unidades</Button></div>
+    <div className="inline"><Button type="button" variant="outline" disabled={busy||page===1} onClick={()=>setPage(page-1)}>Unidades anteriores</Button><span>Página {page}</span><Button type="button" variant="outline" disabled={busy||!more} onClick={()=>setPage(page+1)}>Mais unidades</Button></div>
   </section>;
 }

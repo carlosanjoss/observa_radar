@@ -11,3 +11,5 @@ pytest>=8,<10
 scikit-learn>=1.6,<2
 networkx>=3.4,<4
 numpy>=2.2,<3
+simplemma==1.1.2
+snowballstemmer==3.0.1

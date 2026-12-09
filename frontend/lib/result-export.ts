@@ -1,5 +1,6 @@
 import {scalingQuality} from './result-quality';
 export const methodNames: Record<string, string> = {
+  dictionary:"Dicionários temáticos", concordance:"Concordância e colocações", contrast:"Comparação de recortes",
   descriptive: "Análise descritiva",
   lexical: "Exploração lexical",
   lda: "Tópicos · LDA",
@@ -41,6 +42,7 @@ export function resultTables(data: any): ExportTable[] {
       })),
     });
   const arrays: Record<string, string> = {
+    time_breakdown:"Série temporal por dimensão", collocates:"Colocações", examples:"Amostra de concordâncias",
     time_series: "Série temporal",
     contingency: "Cruzamentos",
     terms: "Frequências de palavras",
@@ -52,8 +54,13 @@ export function resultTables(data: any): ExportTable[] {
     entities: "Entidades",
   };
   for (const [id, title] of Object.entries(arrays))
-    if (Array.isArray(data[id]) && data[id].length)
+    if (Array.isArray(data[id]) && data[id].length && typeof data[id][0] === "object")
       tables.push({ id, title, rows: data[id] });
+  for(const dict of data.dictionaries || (data.analysis_type==='dictionary'?[data]:[])){
+    tables.push({id:'dictionary-'+tables.length,title:dict.dictionary_name || dict.name || 'Dicionário', rows:(dict.results||[]).flatMap((t:any)=>t.by_dimension.map((v:any)=>({termo:t.term,...v})))});
+  }
+  if(data.analysis_type==='contrast') tables.push({id:'contrast',title:'Comparação de recortes',rows:data.results||[]});
+  for(const [dimension,rows] of Object.entries(data.topic_crossings||{})) tables.push({id:'topics-'+dimension,title:'Tópicos por '+(dimensionNames[dimension]||dimension),rows:rows as any[]});
   return tables;
 }
 const scalar = (value: any) =>

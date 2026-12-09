@@ -46,6 +46,9 @@ def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='sour
     identifier=snapshot_id(db,run)
     if not identifier:return None
     total=0;items=[];wanted=set(map(str,ids)) if ids is not None else None
+    from .descriptive import local_day
+    timezone = (run.result or {}).get('date_timezone')
+    legacy_period = getattr(run,'analysis_type',None)=='descriptive' and not timezone
     sortable=order!='source'
     temporary=sqlite3.connect('') if sortable else None
     if temporary:temporary.execute('CREATE TABLE rows(score REAL,random_key TEXT,id TEXT,payload TEXT)')
@@ -54,7 +57,10 @@ def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='sour
             for row in batch:
                 if wanted is not None and str(row.get('id')) not in wanted:continue
                 if dimension=='keyword' and value.casefold() not in str(row.get('text') or '').casefold():continue
-                if dimension=='period' and not str(row.get('created_at') or '').startswith(value):continue
+                if dimension=='period':
+                    raw=row.get('created_at') or row.get('date')
+                    day=str(raw or '') if legacy_period else local_day(raw,timezone or 'America/Sao_Paulo')
+                    if not day.startswith(value): continue
                 if dimension and dimension not in ('keyword','period'):
                     values=row.get(dimension);values=values if isinstance(values,list) else [values]
                     if value.casefold() not in [str(v).casefold() for v in values]:continue
@@ -71,4 +77,5 @@ def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='sour
             items=[json.loads(payload) for (payload,) in temporary.execute(f'SELECT payload FROM rows ORDER BY {clause} LIMIT ? OFFSET ?',(page_size,(page-1)*page_size))]
     finally:
         if temporary:temporary.close()
-    return {'total':total,'items':items,'page':page,'source':'snapshot','snapshot_id':identifier}
+    from .units import public_document
+    return {'total':total,'items':[public_document(r) for r in items],'page':page,'source':'snapshot','snapshot_id':identifier}

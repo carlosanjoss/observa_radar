@@ -8,6 +8,15 @@ router = APIRouter()
 
 def presented_result(analysis:AnalysisRun):
     result=dict(analysis.result or {})
+    if analysis.analysis_type == 'network':
+        from app.analyses.units import public_network
+        result = public_network(result)
+    if analysis.analysis_type in {'dictionary','contrast','concordance'} and 'coverage' not in result:
+        result['coverage'] = {'status':'legacy_unverified', 'processed':analysis.document_count,
+            'note':'Execução anterior à conferência de cobertura. A contagem registrada pode corresponder somente aos primeiros documentos. Reconfigure para calcular o recorte integral.'}
+    if analysis.analysis_type in {'wordfish','wordscores'}:
+        from app.analyses.units import public_result
+        result = public_result(result)
     if analysis.analysis_type=='descriptive':
         result['counts']={key:value for key,value in result.get('counts',{}).items() if key!='author'}
         if 'author' in result.get('cross_dimensions',[]):
@@ -20,6 +29,7 @@ def presented_result(analysis:AnalysisRun):
 def study(analysis_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     from app.analyses.snapshots import snapshot_id
     from app.models.entities import CorpusSnapshot
+    from app.analyses.units import public_parameters
     seed=analysis_access(db,user,analysis_id)
     root=seed;seen=set()
     while root.source_analysis_id and root.id not in seen:
@@ -35,7 +45,7 @@ def study(analysis_id:str,user:User=Depends(current_user),db:Session=Depends(get
             rows.append(run)
             queue.extend(db.scalars(select(AnalysisRun.id).where(AnalysisRun.source_analysis_id==current)).all())
     snapshot=db.get(CorpusSnapshot,identifier)
-    return {'id':root.id,'dataset_id':root.dataset_id,'filters':root.filters,'snapshot':{'id':identifier,'sha256':snapshot.sha256,'document_count':snapshot.document_count,'captured_at':snapshot.created_at},'analyses':[{'id':r.id,'name':r.name,'analysis_type':r.analysis_type,'status':r.status,'created_at':r.created_at,'parameters':r.parameters,'result_integrity':result_quality(r.analysis_type,r.result) if r.status=='completed' else None} for r in rows]}
+    return {'id':root.id,'dataset_id':root.dataset_id,'filters':root.filters,'snapshot':{'id':identifier,'sha256':snapshot.sha256,'document_count':snapshot.document_count,'captured_at':snapshot.created_at},'analyses':[{'id':r.id,'name':r.name,'analysis_type':r.analysis_type,'status':r.status,'created_at':r.created_at,'parameters':public_parameters(r.parameters) if r.analysis_type in ('wordscores','wordfish') else r.parameters,'result_integrity':result_quality(r.analysis_type,r.result) if r.status=='completed' else None} for r in rows]}
 
 @router.get('/api/studies/{analysis_id}/export')
 def export_study(analysis_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -87,16 +97,31 @@ def create_analysis(payload: NewAnalysis,user: User=Depends(current_user),db: Se
     if payload.analysis_type=='network' and not adapter.supports_network: raise HTTPException(422,'Relações sociais indisponíveis neste dataset.')
     if payload.analysis_type not in {'descriptive','network'} and 'text' not in adapter.columns: raise HTTPException(422,'Texto indisponível neste dataset.')
     parameters=dict(payload.parameters)
+    if payload.analysis_type in {'wordscores','wordfish'}:
+        parameters.pop('reference_labels', None)
+    if payload.analysis_type=='descriptive':
+        dimensions = parameters.get('cross_dimensions')
+        supported = [key for key in ('platform','layer1','layer2','layer3','layer4','collection') if key in adapter.columns]
+        if dimensions is None:
+            parameters['cross_dimensions'] = supported[:2] if len(supported) >= 2 else []
+        elif not isinstance(dimensions,list) or len(dimensions) not in (0,2) or any(key not in supported for key in dimensions) or len(dimensions)!=len(set(dimensions)):
+            raise HTTPException(422,'Selecione duas dimensões disponíveis e distintas, ou use apenas a contagem simples.')
     if payload.stopwords is not None: parameters['stopwords']=payload.stopwords
     if payload.analysis_type=='concordance':
-        if not parameters.get('target_term'): raise HTTPException(422,'Informe o termo-alvo para a concordância.')
+        from app.analyses.concordance import options
+        options(parameters)
         parameters.setdefault('window',5); parameters.setdefault('max_examples',50)
     if payload.analysis_type=='dictionary':
-        if not parameters.get('terms'): raise HTTPException(422,'Informe ao menos um termo para o dicionário temático.')
-        parameters.setdefault('dimension','platform')
+        from app.analyses.dictionary import DIMENSIONS, specifications
+        specifications(parameters)
+        if parameters.setdefault('dimension','platform') not in DIMENSIONS:
+            raise HTTPException(422,'Dimensão do dicionário inválida.')
     if payload.analysis_type=='contrast':
         cf = parameters.get('contrast_filters')
-        if not cf: raise HTTPException(422,'Informe os filtros do segundo recorte para a comparação.')
+        if not isinstance(cf,dict): raise HTTPException(422,'Informe os filtros do segundo recorte para a comparação.')
+        second_count = adapter.count(cf)
+        if not second_count: raise HTTPException(422,'O segundo recorte não contém documentos.')
+        if limit > 0 and second_count > limit: raise HTTPException(422,f'Refine o segundo recorte para até {limit} documentos neste método.')
         if not parameters.get('label_a'): parameters['label_a']='Recorte A'
         if not parameters.get('label_b'): parameters['label_b']='Recorte B'
         parameters.setdefault('top_n',30)
@@ -118,43 +143,15 @@ def create_analysis(payload: NewAnalysis,user: User=Depends(current_user),db: Se
     db.commit(); db.refresh(analysis)
     audit(db,user,'analysis_created',analysis.id,{'dataset_id':dataset.id,'method':payload.analysis_type,'count':count,'source_analysis_id':payload.source_analysis_id})
 
-    # Novos tipos executam síncrono no request (dicionário validado com sucesso)
-    if payload.analysis_type in ('concordance','dictionary','contrast'):
-        from app.analyses.engine import run_analysis
-        try:
-            # Limite menor para evitar timeout em datasets grandes
-            sync_limit = 500 if payload.analysis_type == 'concordance' else (settings.max_corpus_documents or 100000)
-            if source_analysis:
-                from app.analyses.snapshots import batches,snapshot_id
-                from itertools import islice
-                records=list(islice((r for batch in batches(db,snapshot_id(db,source_analysis)) for r in batch),sync_limit))
-            else:records=list(adapter.records(filters, limit=sync_limit))
-            contrast_records=None
-            if payload.analysis_type=='contrast' and parameters.get('contrast_filters'):
-                adapter_b=DatasetAdapter(dataset)
-                contrast_records=list(adapter_b.records(parameters['contrast_filters'], limit=500))
-            result=run_analysis(records, payload.analysis_type, parameters, {}, None, contrast_records=contrast_records)
-            analysis.status='completed'
-            analysis.completed_at=now()
-            analysis.document_count=len(records)
-            analysis.result=result
-            db.add(analysis)
-            from app.models.entities import AuditLog
-            db.add(AuditLog(user_id=user.id,action='COMPLETE_ANALYSIS',resource_id=analysis.id))
-            db.commit()
-        except Exception as exc:
-            db.rollback()
-            analysis.status='failed'
-            analysis.error=f'{type(exc).__name__}: {str(exc)}' if str(exc) else f'{type(exc).__name__}'
-            db.add(analysis)
-            db.commit()
-    else:
-        try:
-            from app.jobs.tasks import execute_analysis
-            task=execute_analysis.delay(analysis.id)
-            analysis.task_id=task.id; db.commit()
-        except Exception:
-            analysis.status='failed'; analysis.error='Fila de processamento indisponível. Reproduza a análise após restabelecer o serviço.'; db.commit()
+    try:
+        from app.jobs.tasks import execute_analysis
+        task=execute_analysis.delay(analysis.id)
+        analysis.task_id=task.id
+        db.commit()
+    except Exception:
+        analysis.status='failed'
+        analysis.error='Fila de processamento indisponível. Reconfigure a análise após restabelecer o serviço.'
+        db.commit()
     return obj(analysis)
 
 
@@ -163,7 +160,10 @@ def analysis_detail(analysis_id: str,user: User=Depends(current_user),db: Sessio
     analysis=analysis_access(db,user,analysis_id)
     if user.role=='ADMIN' and analysis.user_id!=user.id: audit(db,user,'ADMIN_VIEW_ANALYSIS',analysis.id)
     data={k:v for k,v in obj(analysis).items() if k!='result'}
-    data['duration']=(analysis.completed_at-analysis.started_at).total_seconds() if analysis.completed_at and analysis.started_at else None
+    start = analysis.started_at or analysis.created_at
+    data['duration']=(analysis.completed_at-start).total_seconds() if analysis.completed_at and start else None
+    adapter_config = dataset_access(db,user,analysis.dataset_id).adapter_config
+    data['has_probability'] = any('hate_probability' in fields for fields in [adapter_config.get('fields', {}), adapter_config.get('classification_join',{}).get('fields',{}), *[join.get('fields',{}) for join in adapter_config.get('classification_joins', [])]])
     from app.models.entities import RunLifecycle
     from app.analyses.snapshots import snapshot_id
     lifecycle=db.get(RunLifecycle,analysis.id)
@@ -217,20 +217,43 @@ def validate_topic(analysis_id: str,payload: Validation,user: User=Depends(curre
 
 
 @router.get('/api/analyses/{analysis_id}/topics/{topic_id}/documents')
-def topic_documents(analysis_id: str,topic_id: str,page: int=1,page_size: int=20,user: User=Depends(current_user),db: Session=Depends(get_db)):
+def topic_documents(analysis_id: str,topic_id: str,page: int=1,page_size: int=20,order: Literal['source','score_desc']='score_desc',user: User=Depends(current_user),db: Session=Depends(get_db)):
     if page<1 or not 1<=page_size<=100: raise HTTPException(422,'Paginação inválida.')
     analysis=analysis_access(db,user,analysis_id)
     assignments=(analysis.result or {}).get('assignments',[])
     ids=[row['document_id'] for row in assignments if str(row.get('topic_id'))==topic_id]
     from app.analyses.snapshots import documents as preserved_documents
-    preserved=preserved_documents(db,analysis,page,page_size,ids=ids)
+    preserved=preserved_documents(db,analysis,page,page_size,ids=ids,order=order)
     if preserved is not None:return preserved
     selected=ids[(page-1)*page_size:page*page_size]
     if not selected: return {'total':len(ids),'items':[],'page':page,'page_size':page_size}
     dataset=dataset_access(db,user,analysis.dataset_id)
     adapter=DatasetAdapter(dataset)
     filters={**analysis.filters,'id':selected}
-    return {'total':len(ids),'items':adapter.records(filters,limit=page_size),'page':page,'page_size':page_size}
+    from app.analyses.units import public_document
+    return {'total':len(ids),'items':[public_document(r) for r in adapter.records(filters,limit=page_size)],'page':page,'page_size':page_size}
+
+
+@router.get('/api/analyses/{analysis_id}/occurrences')
+def occurrences(analysis_id: str, page: int=Query(1,ge=1), page_size: int=Query(20,ge=1,le=100),
+                platform: str='', order: Literal['source','platform','date','left','right']='source',
+                user: User=Depends(current_user), db: Session=Depends(get_db)):
+    from app.models.entities import ConcordanceOccurrence as Occurrence
+    analysis = analysis_access(db,user,analysis_id)
+    if analysis.analysis_type != 'concordance' or analysis.status != 'completed':
+        raise HTTPException(409,'Conclua a concordância para consultar as ocorrências.')
+    if not (analysis.result or {}).get('indexed_occurrences'):
+        raise HTTPException(409,'Reconfigure esta execução histórica para paginar todas as ocorrências.')
+    query = select(Occurrence.example).where(Occurrence.analysis_id == analysis_id)
+    if platform:
+        query = query.where(Occurrence.platform == platform)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    order_field = {'platform':Occurrence.platform,'date':Occurrence.occurred_at,
+                   'left':Occurrence.left_neighbor,'right':Occurrence.right_neighbor}.get(order)
+    if order_field is not None:
+        query = query.order_by(order_field.asc().nulls_last())
+    query = query.order_by(Occurrence.position).offset((page-1)*page_size).limit(page_size)
+    return {'items': list(db.scalars(query)), 'total':total, 'page':page, 'page_size':page_size}
 
 
 @router.get('/api/analyses/{analysis_id}/export')
@@ -270,6 +293,7 @@ def documents(analysis_id: str,page: int=Query(1,ge=1),page_size: int=Query(20,g
     if preserved is not None:return preserved
     if order!='source':raise HTTPException(409,'Ordenação exige corpus preservado nesta execução.')
     adapter=DatasetAdapter(dataset_access(db,user,analysis.dataset_id))
+    from app.analyses.units import public_document
     if dimension:
         if not value: raise HTTPException(422,'Selecione um valor para explorar os textos.')
         extra = {dimension:value}
@@ -292,9 +316,9 @@ def documents(analysis_id: str,page: int=Query(1,ge=1),page_size: int=Query(20,g
         query=adapter.query(analysis.filters).where(adapter.query(extra).whereclause)
         with adapter.engine.connect() as connection:
             total=connection.scalar(select(func.count()).select_from(query.subquery()))
-            items=[dict(r) for r in connection.execute(query.order_by(adapter.columns['id']).limit(page_size).offset((page-1)*page_size)).mappings()]
+            items=[public_document(dict(r)) for r in connection.execute(query.order_by(adapter.columns['id']).limit(page_size).offset((page-1)*page_size)).mappings()]
         return {'total':total,'items':items,'page':page,'selection':extra}
-    return {'total':adapter.count(analysis.filters),'items':adapter.records(analysis.filters,limit=page_size,offset=(page-1)*page_size),'page':page}
+    return {'total':adapter.count(analysis.filters),'items':[public_document(r) for r in adapter.records(analysis.filters,limit=page_size,offset=(page-1)*page_size)],'page':page}
 
 
 @router.post('/api/analyses/{analysis_id}/topics/{topic_id}/validation',status_code=201)
@@ -328,6 +352,7 @@ def merge_topics(analysis_id: str,payload: dict,user: User=Depends(current_user)
     topics=result.get('topics',[])
     assignments=result.get('assignments',[])
     left_id=int(payload['left_id']); right_id=int(payload['right_id'])
+    if left_id==right_id: raise HTTPException(422,'Selecione dois tópicos distintos.')
     left=next((t for t in topics if int(t.get('id',t.get('topic_id',-1)))==left_id),None)
     right=next((t for t in topics if int(t.get('id',t.get('topic_id',-1)))==right_id),None)
     if not left or not right: raise HTTPException(404,'Um dos tópicos não foi encontrado.')
@@ -339,13 +364,22 @@ def merge_topics(analysis_id: str,payload: dict,user: User=Depends(current_user)
     merged_terms=sorted(left_terms.values(),key=lambda x:float(x.get('weight',0)),reverse=True)[:int(left.get('top_n',10) or 10)]
     left['terms']=merged_terms
     left['count']=sum(1 for a in assignments if int(a.get('topic_id')) in (left_id,right_id))
-    left['proportion']=left['count']/max(1,analysis.document_count or 1)
+    left['proportion']=left['count']/max(1,result.get('eligible_documents',analysis.document_count) or 1)
     # Update assignments: right -> left
     for a in assignments:
         if int(a.get('topic_id'))==right_id:
             a['topic_id']=left_id
     # Remove right topic
     result['topics']=[t for t in topics if int(t.get('id',t.get('topic_id',-1)))!=right_id]
+    from collections import Counter
+    for dimension,rows in result.get('topic_crossings',{}).items():
+        merged=Counter()
+        for row in rows:
+            key=(left_id if row['topic_id']==right_id else row['topic_id'],row['value'])
+            merged[key]+=row['count']
+        result['topic_crossings'][dimension]=[{'topic_id':topic,'value':value,'count':count} for (topic,value),count in sorted(merged.items())]
+    from app.analyses.topic_quality import diagnostics
+    result['topic_diagnostics']=diagnostics(result['topics'],result.get('eligible_documents',analysis.document_count))
     analysis.result=result
     from sqlalchemy.orm.attributes import flag_modified
     flag_modified(analysis, "result")
@@ -361,5 +395,6 @@ def entity_documents(analysis_id: str,entity_index: int,page: int=Query(1,ge=1),
     if not 0<=entity_index<len(entities):raise HTTPException(404,'Entidade não encontrada.')
     ids=entities[entity_index]['document_ids'];subset=ids[(page-1)*page_size:page*page_size]
     adapter=DatasetAdapter(dataset_access(db,user,run.dataset_id))
-    return {'total':len(ids),'items':adapter.records({**run.filters,'id':subset},limit=page_size) if subset else [],'page':page}
+    from app.analyses.units import public_document
+    return {'total':len(ids),'items':[public_document(r) for r in adapter.records({**run.filters,'id':subset},limit=page_size)] if subset else [],'page':page}
 

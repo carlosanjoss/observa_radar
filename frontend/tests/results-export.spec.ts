@@ -9,6 +9,8 @@ const run = {
   status: "completed",
   created_at: "2026-10-15T12:00:00Z",
   document_count: 300,
+  execution: { snapshot_id: "snapshot-fixture" },
+  has_probability: true,
   duration: 2.4,
   filters: { platform: "Teste" },
   parameters: { stopwords: ["teste"] },
@@ -130,7 +132,7 @@ test('rede filtra tipos e vizinhança e preserva os filtros no SVG',async({page}
   await setup(page,{directed:true,nodes:[{id:'a',label:'Alice',platform:'Teste',weighted_degree:5},{id:'b',label:'Bruno',platform:'Teste',weighted_degree:3},{id:'c',label:'Carla',platform:'Outra',weighted_degree:2}],edges:[{source:'a',target:'b',weight:3,types:{reply:3}},{source:'a',target:'c',weight:2,types:{share:2}}]},'network');
   await page.getByLabel('Tipo de interação',{exact:true}).selectOption('reply');
   await page.getByLabel('Destacar termo').selectOption('a');
-  await page.getByLabel('Somente vizinhos do termo selecionado').check();
+  await page.getByLabel(/^Somente vizinhos/).check();
   await expect(page.getByRole('button',{name:'Destacar Bruno',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Destacar Carla',exact:true})).toHaveCount(0);
   const dialog=await exportFile(page,'SVG');
@@ -416,6 +418,7 @@ test("gráfico abre textos com seleção explícita e permite limpar", async ({
     }),
   );
   const card = page.locator('[data-chart-id="distribution"]');
+  await page.getByLabel("Dimensão da distribuição").getByRole("button", { name: "Plataforma", exact: true }).click();
   await card
     .getByText("Consultar valores e abrir textos", { exact: true })
     .click();

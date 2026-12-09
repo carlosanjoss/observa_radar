@@ -1,88 +1,77 @@
-"""Concordância e colocações de termo-alvo."""
-import re
+"""Complete keyword-in-context counts with original text offsets."""
 from collections import Counter
-from typing import Any
+from math import log2
+from .matching import WORD, TermMatcher, clean_terms, form_normalizer
+from .text import DEFAULT_STOPWORDS
 
 
-def tokenize(text: str) -> list[str]:
-    return re.findall(r"\S+", text.lower())
+def options(parameters):
+    terms = clean_terms(parameters.get('target_terms') or parameters.get('target_term') or '')
+    window = int(parameters.get('window', 5))
+    maximum = int(parameters.get('max_examples', 50))
+    neighbors = int(parameters.get('max_collocates', 30))
+    if not 1 <= window <= 50 or not 1 <= maximum <= 500 or not 1 <= neighbors <= 500:
+        raise ValueError('Limites inválidos: janela de 1 a 50 palavras e até 500 exemplos ou colocações.')
+    return terms, window, maximum, neighbors
 
 
-def concordance(records: list[dict], parameters: dict) -> dict[str, Any]:
-    target_term = (parameters.get("target_term") or "").strip().lower()
-    window = int(parameters.get("window", 5))
-    max_examples = int(parameters.get("max_examples", 50))
-    text_field = parameters.get("text_field", "text")
-
-    if not target_term:
-        raise ValueError("Informe o termo-alvo para a concordância.")
-
-    examples: list[dict] = []
-    collocates: Counter[str] = Counter()
-
-    for rec in records:
-        text = rec.get(text_field) or ""
-        text_lower = text.lower()
-        tokens = tokenize(text)
-        target_words = target_term.split()
-        target_len = len(target_words)
-
-        # Busca eficiente: encontra posições do termo-alvo no texto
-        search_from = 0
-        while True:
-            pos = text_lower.find(target_term, search_from)
-            if pos == -1:
-                break
-            # Verifica se é uma palavra inteira (não parte de outra palavra)
-            start_ok = pos == 0 or text_lower[pos - 1] in ' \t\n\r.,;:!?"\'()[]{}'
-            end = pos + len(target_term)
-            end_ok = end >= len(text_lower) or text_lower[end] in ' \t\n\r.,;:!?"\'()[]{}'
-            if start_ok and end_ok:
-                # Descobre qual índice de token corresponde a esta posição
-                char_pos = 0
-                token_idx = 0
-                for i, t in enumerate(tokens):
-                    if char_pos <= pos < char_pos + len(t):
-                        token_idx = i
-                        break
-                    char_pos += len(t) + 1  # +1 para o espaço entre tokens
-
-                left_tokens = tokens[max(0, token_idx - window):token_idx]
-                right_tokens = tokens[token_idx + target_len:token_idx + target_len + window]
-                examples.append({
-                    "left": " ".join(left_tokens),
-                    "term": " ".join(tokens[token_idx:token_idx + target_len]),
-                    "right": " ".join(right_tokens),
-                    "document_id": rec.get("id"),
-                    "platform": rec.get("platform"),
-                    "created_at": str(rec.get("created_at")) if rec.get("created_at") else None,
-                })
-                # Colocação: palavras na janela ao redor do termo
-                ctx = left_tokens + right_tokens
-                for t in ctx:
-                    if t != target_term:
-                        collocates[t] += 1
-
-            search_from = pos + 1
-
-            if len(examples) >= max_examples * 2:
-                break
-
-    examples = examples[:max_examples]
-    top_collocates = [
-        {"term": term, "frequency": count}
-        for term, count in collocates.most_common(int(parameters.get("max_collocates", 30)))
+def concordance(records, parameters, save=None, progress=None):
+    terms, window, maximum, neighbors = options(parameters)
+    normalize = form_normalizer('lemma' if parameters.get('include_variants') else 'none')
+    matcher = TermMatcher(terms, normalize)
+    ignored = {normalize(str(word).casefold()) for word in [*parameters.get('stopwords', DEFAULT_STOPWORDS), 'user', 'url']}
+    ignored.update(normalize(part) for term in terms for part in WORD.findall(term))
+    document_frequency, near_documents, counts = Counter(), Counter(), Counter()
+    platforms, examples = set(), []
+    total = target_documents = documents = 0
+    for documents, row in enumerate(records, 1):
+        text = str(row.get('text') or '')
+        spans = list(WORD.finditer(text))
+        terms_original = [span.group().casefold() for span in spans]
+        words = [normalize(word) for word in terms_original]
+        document_frequency.update(set(terms_original))
+        found = False
+        near = set()
+        for _, start, end in matcher.find(words):
+            low, high = max(0, start-window), min(len(spans), end+window)
+            item = {
+                'left': text[spans[low].start():spans[start].start()].strip(),
+                'term': text[spans[start].start():spans[end-1].end()],
+                'right': text[spans[end-1].end():spans[high-1].end()].strip(),
+                'document_id': str(row.get('id') or ''), 'platform': row.get('platform'),
+                'created_at': str(row['created_at']) if row.get('created_at') else None,
+                'left_neighbor': terms_original[start-1] if start else '',
+                'right_neighbor': terms_original[end] if end < len(words) else '',
+            }
+            total += 1
+            found = True
+            if row.get('platform'):
+                platforms.add(row['platform'])
+            if save:
+                save(total, item)
+            if len(examples) < maximum:
+                examples.append(item)
+            for index in (*range(low,start), *range(end,high)):
+                if words[index] not in ignored:
+                    neighbor = terms_original[index]
+                    counts[neighbor] += 1
+                    near.add(neighbor)
+        near_documents.update(near)
+        target_documents += found
+        if progress and documents % 1000 == 0:
+            progress('Contando ocorrências e colocações', 65, {'processed_documents': documents, 'phase':'concordance'})
+    collocates = [
+        {'term': term, 'frequency': count, 'logdice': round(14 + log2(2 * near_documents[term] /
+                        (target_documents + document_frequency[term])), 4)}
+        for term, count in counts.items()
     ]
-
+    collocates.sort(key=lambda item: (-item['frequency'], -item['logdice'], item['term']))
     return {
-        "analysis_type": "concordance",
-        "target_term": target_term,
-        "window": window,
-        "total_matches": len(examples),
-        "examples": examples,
-        "collocates": top_collocates,
-        "notes": [
-            f"Encontradas {len(examples)} ocorrências do termo “{target_term}” (amostradas até {max_examples}).",
-            "Colocações são as palavras que aparecem na janela de ±{window} palavras ao redor do termo-alvo.".format(window=window),
-        ],
+        'analysis_type':'concordance', 'target_term':'; '.join(terms), 'target_terms': terms,
+        'total_matches':total, 'total_documents':documents, 'documents_with_target':target_documents,
+        'window':window, 'examples':examples, 'collocates':collocates[:neighbors],
+        'platforms': sorted(platforms), 'indexed_occurrences':save is not None,
+        'notes':[f'{total:,} ocorrências em {target_documents:,} textos.'.replace(',', '.'),
+                 f'Cada ocorrência mostra até {window} palavras de cada lado; a lista de ignoradas só afeta as colocações.',
+                 'Frequência conta vizinhos na janela. O logDice por documentos usa 14 + log₂(2 × textos com vizinhança / (textos com alvo + textos com vizinho)).'],
     }

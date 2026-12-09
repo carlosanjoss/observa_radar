@@ -1,10 +1,15 @@
 """Reflect only actual columns; source engine sessions enforce PostgreSQL read-only."""
-from datetime import date
+from datetime import date,datetime,time,timedelta
+from zoneinfo import ZoneInfo
 from functools import lru_cache
 from sqlalchemy import create_engine, event, inspect, MetaData, Table, select, func, cast, String, ARRAY, text
 from app.core.config import settings
 
 FIELDS = {'id','text','text_normalized','platform','created_at','author','profile','collection','url','parent_id','reply_to','mention','source_id','target_id','interaction_type','layer1','layer2','layer3','layer4','kind','native_source_id','external_id','post_external_id','parent_external_id','root_post_id','hierarchy_depth','hate_probability'}
+
+def date_boundary(value,end=False,timezone=None):
+    parsed=date.fromisoformat(value)+(timedelta(days=1) if end else timedelta())
+    return datetime.combine(parsed,time.min,tzinfo=ZoneInfo(timezone)) if timezone else parsed
 
 @lru_cache
 def source_engine():
@@ -37,9 +42,14 @@ def discover():
 
 class DatasetAdapter:
     def __init__(self, dataset, engine=None, anonymize=None):
+        is_csv = dataset.adapter_config.get('source_kind') == 'csv'
+        if engine is None and is_csv:
+            from app.db.session import engine as app_engine
+            engine = app_engine
         self.engine = engine or source_engine()
         self.connection = None
-        self.table = Table(dataset.source_table, MetaData(), schema=dataset.source_schema or None, autoload_with=self.engine)
+        schema = None if is_csv and self.engine.dialect.name == 'sqlite' else dataset.source_schema or None
+        self.table = Table(dataset.source_table, MetaData(), schema=schema, autoload_with=self.engine)
         self.mapping = dataset.adapter_config.get('fields', dataset.adapter_config)
         if not self.mapping or 'id' not in self.mapping:
             raise ValueError('Configure e confirme o mapeamento do identificador do dataset.')
@@ -116,9 +126,8 @@ class DatasetAdapter:
                 continue
             if key in {'start_date','end_date'}:
                 if 'created_at' not in self.columns: raise ValueError('Data indisponível neste dataset.')
-                parsed = date.fromisoformat(value)
-                from datetime import timedelta
-                query = query.where(self.columns['created_at'] >= parsed if key == 'start_date' else self.columns['created_at'] < parsed + timedelta(days=1))
+                boundary=date_boundary(value,key=='end_date',self.config.get('date_timezone'))
+                query = query.where(self.columns['created_at'] >= boundary if key == 'start_date' else self.columns['created_at'] < boundary)
             elif key == 'keyword':
                 if 'text' not in self.columns: raise ValueError('Texto indisponível neste dataset.')
                 query = query.where(cast(self.columns['text'], String).icontains(str(value), autoescape=True))
@@ -189,18 +198,18 @@ class DatasetAdapter:
                 query=query.where(or_(cast(corpus.c.id,String).icontains(search,autoescape=True),cast(corpus.c.text,String).icontains(search,autoescape=True)))
             query=query.order_by(corpus.c.id)
         else:
-            query=select(corpus.c.platform,corpus.c.author,func.count().label('document_count')).where(corpus.c.author.is_not(None),func.trim(corpus.c.author)!='',corpus.c.platform.is_not(None)).group_by(corpus.c.platform,corpus.c.author).order_by(corpus.c.platform,corpus.c.author)
-            if search:query=query.where(corpus.c.author.icontains(search,autoescape=True))
+            query=select(corpus.c.platform,corpus.c.author,func.count().label('document_count'),func.min(func.substr(corpus.c.text,1,300)).label('text')).where(corpus.c.author.is_not(None),func.trim(corpus.c.author)!='',corpus.c.platform.is_not(None)).group_by(corpus.c.platform,corpus.c.author).order_by(corpus.c.platform,corpus.c.author)
+            if search:
+                pending = select(corpus.c.platform,corpus.c.author).where(cast(corpus.c.text,String).icontains(search,autoescape=True)).distinct().subquery()
+                query=query.join(pending,(corpus.c.platform==pending.c.platform)&(corpus.c.author==pending.c.author))
         with self.engine.connect() as c:
             rows=[dict(r) for r in c.execute(query.limit(page_size+1).offset((page-1)*page_size)).mappings()]
         more=len(rows)>page_size
         items=[]
         for row in rows[:page_size]:
             key=str(row['id']) if unit=='document' else author_key(row['platform'],row['author'])
-            author_display = self._anon('author', row.get('author')) if self.anonymize else (row.get('author') or 'Sem autor')
-            label=f"{row.get('platform') or 'Sem plataforma'} · {author_display}"
-            if unit=='document':label=f"Documento {key} · {label}"
-            items.append({'id':key,'label':label,'text':str(row.get('text') or '')[:300], 'document_count':row.get('document_count',1)})
+            label = f"{key if unit=='author' else 'ID '+key} · {row.get('platform') or 'Sem plataforma'}"
+            items.append({'id':key,'label':label,'platform':row.get('platform'),'text':str(row.get('text') or '')[:300], 'document_count':row.get('document_count',1)})
         return {'items':items,'has_more':more,'page':page,'unit_identity':'platform_author'}
 
     def metadata(self):
@@ -217,7 +226,7 @@ class DatasetAdapter:
         import shutil
         text = 'text' in self.columns
         def capability(available,reason): return {'available':bool(available),'reason':None if available else reason}
-        return {'defaults':{'embedding_model':settings.bertopic_embedding_model,'embedding_revision':settings.bertopic_embedding_revision},'study_periods':self.config.get('study_periods',[]),'fields': list(self.columns), 'values': values, 'unavailable_dimensions':[k for k in ('collection','layer1','layer2','layer3','layer4') if k not in self.columns], 'capabilities': {
+        return {'defaults':{'embedding_model':settings.bertopic_embedding_model,'embedding_revision':settings.bertopic_embedding_revision},'study_periods':self.config.get('study_periods',[]),'default_filters':self.config.get('default_filters',{}),'fields': list(self.columns), 'values': values, 'layer2_multilabel': 'layer2' in self.columns and isinstance(self.columns['layer2'].type, ARRAY), 'unavailable_dimensions':[k for k in ('collection','layer1','layer2','layer3','layer4') if k not in self.columns], 'capabilities': {
             'descriptive': capability(True,''),
             'lexical': capability(text,'Texto indisponível neste dataset.'),
             'lda': capability(text,'Texto indisponível neste dataset.'),

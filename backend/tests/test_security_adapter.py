@@ -76,6 +76,55 @@ def test_csrf_and_password_policy(client):
     assert web.post('/api/auth/logout').status_code==200
     assert web.get('/api/auth/me').status_code==401
 
+
+def test_csv_import_uses_only_mapped_columns_and_owner_permissions(client, monkeypatch):
+    web, db = client
+    monkeypatch.setattr('app.db.session.engine', db.get_bind())
+    endpoint = '/api/datasets/csv?filename=amostra.csv&separator=semicolon'
+    headers = {'Content-Type': 'text/csv'}
+    content = 'Mensagem;Rede;Interno\n"Olá; mundo";Telegram;privado\n"Café";YouTube;privado\n'.encode('utf-8-sig')
+
+    assert web.post(endpoint, content=content, headers=headers).status_code == 401
+    assert login(web).status_code == 200
+    sample = web.post(endpoint, content=content, headers=headers)
+    assert sample.json()['columns'] == ['Mensagem', 'Rede', 'Interno']
+    assert web.get('/api/datasets').json() == []
+    invalid = web.post(endpoint, content=content, headers={**headers, 'X-CSV-Mapping': '{"text":99}'})
+    assert invalid.status_code == 422
+    result = web.post(endpoint, content=content, headers={**headers, 'X-CSV-Mapping': '{"text":0,"platform":1}'})
+    assert result.status_code == 200
+    dataset_id = result.json()['dataset']['id']
+    assert result.json()['count'] == 2
+    metadata = web.get(f'/api/datasets/{dataset_id}/metadata').json()
+    assert set(metadata['fields']) == {'id', 'text', 'platform'}
+    assert metadata['capabilities']['lexical']['available']
+    preview = web.post('/api/corpus/preview', json={'dataset_id': dataset_id, 'filters': {'platform': ['Telegram']}})
+    assert preview.json()['items'] == [{'id': 1, 'text': 'Olá; mundo', 'platform': 'Telegram'}]
+
+    db.add(User(id='OTHER', email='other@test.org', name='Other', role='RESEARCHER',
+                password_hash=hash_password('correct horse battery')))
+    db.add(AccessAuthorization(user_id='OTHER', committee_reference='Fixture committee approval',
+                               coordination_reference='Fixture coordination approval', registered_by='ADMIN'))
+    db.commit()
+    assert login(web, 'other').status_code == 200
+    assert web.get('/api/datasets').json() == []
+    assert web.get(f'/api/datasets/{dataset_id}/metadata').status_code == 403
+
+
+def test_csv_preview_allows_truncated_sample_and_import_checks_size(client, monkeypatch):
+    web, _ = client
+    assert login(web).status_code == 200
+    base = '/api/datasets/csv?filename=amostra.csv&separator=semicolon'
+    headers = {'Content-Type': 'text/csv'}
+    sample = b'Texto;Plataforma\nprimeiro;X\n"segundo\n'
+    preview = web.post(base + '&partial=true', content=sample, headers=headers)
+    assert preview.json() == {'columns': ['Texto', 'Plataforma'], 'samples': [['primeiro', 'X']]}
+    importing = {**headers, 'X-CSV-Mapping': '{"text":0}'}
+    assert web.post(base + '&partial=true', content=sample, headers=importing).status_code == 422
+    monkeypatch.setattr('app.datasets.routes.MAX_CSV_BYTES', 10)
+    assert web.post(base, content=sample, headers=importing).status_code == 413
+    assert web.get('/api/datasets').json() == []
+
 def test_preview_and_analysis_execution_contract(client,monkeypatch):
     web,db=client
     db.add(DatasetRegistry(id='data',display_name='Test fixture',source_schema='',source_table='fixture',is_active=True))

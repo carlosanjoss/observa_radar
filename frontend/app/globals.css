@@ -503,7 +503,8 @@
   font-size: 13px;
 }
 .export-formats small {
-  font-size: 10px;
+  color: #37445b;
+  font-size: 12px;
 }
 .export-formats button.selected {
   background: #f3effc;

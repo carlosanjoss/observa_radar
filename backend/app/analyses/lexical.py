@@ -15,8 +15,11 @@ def run(records,p,progress=None):
         counts=Counter()
         def flush():
             db.executemany('INSERT INTO terms VALUES(?,?) ON CONFLICT(token) DO UPDATE SET frequency=frequency+excluded.frequency',counts.items());db.commit();counts.clear()
+        valid = 0
         for i,r in enumerate(records,1):
-            counts.update(tokens(r.get('text',''),stops))
+            prepared = tokens(r.get('text'),stops)
+            valid += bool(prepared)
+            counts.update(prepared)
             if i%500==0:
                 flush();report('Contando termos',55,{'processed_documents':i,'total_documents':len(records),'phase':'lexical_frequency'})
         flush()
@@ -40,5 +43,5 @@ def run(records,p,progress=None):
             neighbors=sorted(((b if a==term else a,count) for (a,b),count in ranked if a==term or b==term),key=lambda item:-item[1])
             strongest[term]={neighbor for neighbor,_ in neighbors[:5]}
         visible=[(a,b,count) for (a,b),count in ranked if count>=2 and (b in strongest[a] or a in strongest[b])]
-        return {'terms':[{'term':t,'frequency':c} for t,c in selected.items()],'nodes':[{'id':t,'weight':c} for t,c in selected.items()],'edges':[{'source':a,'target':b,'weight':count} for (a,b),count in ranked],'display_edges':[{'source':a,'target':b,'weight':count,'pmi':round(log2(count*pair_total/(marginal[a]*marginal[b])),4) if pair_total else None} for a,b,count in visible],'token_count':total,'window':window,'cooccurrence_definition':'Pares de ocorrências em uma janela de tokens posteriores dentro de cada documento, após stopwords. Rede: vínculos com pelo menos duas ocorrências entre os cinco mais fortes de cada termo (união). PMI calculado a partir das marginais de pares observados entre termos selecionados.','processing':'Contagem exata em disco e duas passagens; sem amostragem.','edge_display':{'minimum_frequency':2,'top_neighbors_per_term':5,'association_metrics':['frequency','pmi']}}
+        return {'terms':[{'term':t,'frequency':c} for t,c in selected.items()],'nodes':[{'id':t,'weight':c} for t,c in selected.items()],'edges':[{'source':a,'target':b,'weight':count} for (a,b),count in ranked],'display_edges':[{'source':a,'target':b,'weight':count,'pmi':round(log2(2*count*pair_total/(marginal[a]*marginal[b])),4) if pair_total else None} for a,b,count in visible],'token_count':total,'eligible_documents':valid,'excluded_documents':len(records)-valid,'window':window,'cooccurrence_definition':'Pares de ocorrências em uma janela de tokens posteriores dentro de cada documento, após stopwords. Rede: vínculos com pelo menos duas ocorrências entre os cinco mais fortes de cada termo (união). PMI simétrico em bits (v2): cada par não dirigido equivale a duas orientações equiprováveis; marginais das extremidades nos pares selecionados.','processing':'Contagem exata em disco e duas passagens; sem amostragem.','edge_display':{'minimum_frequency':2,'top_neighbors_per_term':5,'association_metrics':['frequency','pmi']}}
     finally:db.close()

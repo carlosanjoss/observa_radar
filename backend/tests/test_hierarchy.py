@@ -1,7 +1,7 @@
 import pytest
-from datetime import datetime
+from datetime import datetime,timezone
 from sqlalchemy import create_engine,MetaData,Table,Column,Integer,String,DateTime,insert
-from app.datasets.adapter import DatasetAdapter
+from app.datasets.adapter import DatasetAdapter,date_boundary
 from app.datasets.hierarchy import resolve_records
 from app.models.entities import DatasetRegistry
 from app.analyses.network import run
@@ -83,3 +83,8 @@ def test_electoral_period_includes_both_full_boundary_days():
         ])
     adapter=DatasetAdapter(DatasetRegistry(source_schema='',source_table='source',adapter_config={'fields':{'id':'id','created_at':'published_at'}}),engine)
     assert {row['id'] for row in adapter.records({'start_date':'2026-09-30','end_date':'2026-10-31'})}=={2,3}
+
+
+def test_electoral_period_boundaries_use_sao_paulo_calendar():
+    assert date_boundary('2026-09-30',timezone='America/Sao_Paulo').astimezone(timezone.utc)==datetime(2026,9,30,3,tzinfo=timezone.utc)
+    assert date_boundary('2026-10-31',end=True,timezone='America/Sao_Paulo').astimezone(timezone.utc)==datetime(2026,11,1,3,tzinfo=timezone.utc)

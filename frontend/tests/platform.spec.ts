@@ -21,6 +21,11 @@ async function authenticated(page: any, admin = false) {
           display_name: "Dataset exclusivo de teste",
           is_active: true,
         },
+        {
+          id: "election-dataset",
+          display_name: "Eleições 2026",
+          is_active: true,
+        },
       ];
     if (path.endsWith("/metadata"))
       body = {
@@ -31,6 +36,7 @@ async function authenticated(page: any, admin = false) {
           layer2: ["racism", "sexism", "political"],
         },
         study_periods:[{id:'eleitoral_2026',label:'Período eleitoral de 2026',start_date:'2026-09-30',end_date:'2026-10-31'}],
+        default_filters:path.includes('election-dataset')?{start_date:'2026-09-30',end_date:'2026-10-31'}:{},
         capabilities: {
           descriptive: { available: true },
           network: { available: false, reason: "Relações indisponíveis" },
@@ -104,16 +110,16 @@ test("pesquisador define corpus e executa análise", async ({ page }) => {
       exact: true,
     })
     .click();
-  await page.getByLabel("Camada 1 · Classificação").selectOption("false");
+  await page.getByRole("checkbox",{name:"Não ódio",exact:true}).check();
   await page.getByRole("checkbox", { name: "Racismo", exact: true }).check();
   await page.getByRole("checkbox", { name: "Sexismo", exact: true }).check();
   const req = page.waitForRequest((r) =>
     r.url().endsWith("/api/corpus/preview"),
   );
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   expect((await req).postDataJSON().filters).toEqual({
     start_date: "2026-01-01",
-    layer1: false,
+    layer1: [false],
     layer2: ["racism", "sexism"],
   });
   await expect(page.getByText("2 documentos encontrados")).toBeVisible();
@@ -162,14 +168,25 @@ test('atalho eleitoral aplica as duas datas inclusivas ao recorte',async({page})
   await expect(page.getByLabel('Data inicial')).toHaveValue('2026-09-30');
   await expect(page.getByLabel('Data final')).toHaveValue('2026-10-31');
   const request=page.waitForRequest(r=>r.url().endsWith('/api/corpus/preview'));
-  await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+  await page.getByRole('button',{name:'Atualizar prévia'}).click();
   expect((await request).postDataJSON().filters).toMatchObject({start_date:'2026-09-30',end_date:'2026-10-31'});
+});
+test('base eleitoral aparece e aplica o recorte por padrão',async({page})=>{
+  await authenticated(page);
+  await page.goto('/analyses/new');
+  await expect(page.getByRole('option',{name:'Eleições 2026'})).toBeAttached();
+  await page.getByLabel('Dataset',{exact:true}).selectOption('election-dataset');
+  await expect(page.getByLabel('Data inicial')).toHaveValue('2026-09-30');
+  await expect(page.getByLabel('Data final')).toHaveValue('2026-10-31');
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/corpus/preview'));
+  await page.getByRole('button',{name:'Atualizar prévia'}).click();
+  expect((await request).postDataJSON()).toMatchObject({dataset_id:'election-dataset',filters:{start_date:'2026-09-30',end_date:'2026-10-31'}});
 });
 test('Wordscores aceita grupos filtrados e mostra ajuda contextual',async({page})=>{
   await authenticated(page);
   await page.goto('/analyses/new');
   await page.getByLabel('Dataset',{exact:true}).selectOption('test-dataset');
-  await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+  await page.getByRole('button',{name:'Atualizar prévia'}).click();
   await expect(page.getByText('2 documentos encontrados')).toBeVisible();
   await page.getByRole('button',{name:'Próximo',exact:true}).click();
   await page.getByRole('button',{name:/Posicionamento de textos/}).click();
@@ -214,7 +231,7 @@ test("Camada 2 permite remover filtros e escolher todos os tipos", async ({
     page.getByRole("checkbox", { name: "Ódio político", exact: true }),
   ).toBeChecked();
   await page
-    .getByRole("button", { name: "Todos os tipos", exact: true })
+    .getByRole("group",{name:"Camada 2 · Categoria"}).getByRole("button", { name: "Limpar", exact: true })
     .click();
   await expect(
     page.getByRole("checkbox", { name: "Ódio político", exact: true }),
@@ -222,7 +239,7 @@ test("Camada 2 permite remover filtros e escolher todos os tipos", async ({
   const req = page.waitForRequest((r) =>
     r.url().endsWith("/api/corpus/preview"),
   );
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   expect((await req).postDataJSON().filters).toEqual({});
 });
 test('Camada 2 pode excluir textos com categorias adicionais',async({page})=>{
@@ -233,7 +250,7 @@ test('Camada 2 pode excluir textos com categorias adicionais',async({page})=>{
   await page.getByRole('checkbox',{name:'Racismo',exact:true}).check();
   await page.getByRole('checkbox',{name:'Somente textos sem outros tipos de preconceito'}).check();
   const request=page.waitForRequest(r=>r.url().endsWith('/api/corpus/preview'));
-  await page.getByRole('button',{name:'Pré-visualizar corpus'}).click();
+  await page.getByRole('button',{name:'Atualizar prévia'}).click();
   expect((await request).postDataJSON().filters).toMatchObject({layer2:['racism'],layer2_exclusive:true});
   await page.getByRole('checkbox',{name:'Racismo',exact:true}).uncheck();
   await expect(page.getByRole('checkbox',{name:'Somente textos sem outros tipos de preconceito'})).toHaveCount(0);
@@ -264,24 +281,21 @@ test("Wordscores recebe referências visuais e stopwords sem JSON", async ({
   await page
     .getByLabel("Dataset", { exact: true })
     .selectOption("test-dataset");
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: /Posicionamento de textos/ }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Próximo", exact: true }),
   ).toBeDisabled();
-  await page
-    .getByLabel("Unidade de referência", { exact: true })
-    .selectOption("unit-a");
+  await page.getByRole("button",{name:"Selecionar ID unit-a",exact:true}).click();
   await page.getByLabel("Posição da referência").fill("-1");
   await page.getByRole("button", { name: "Adicionar referência" }).click();
-  await page
-    .getByLabel("Unidade de referência", { exact: true })
-    .selectOption("unit-b");
+  await page.getByRole("button",{name:"Selecionar ID unit-b",exact:true}).click();
   await page.getByLabel("Posição da referência").fill("1");
   await page.getByRole("button", { name: "Adicionar referência" }).click();
-  await page.getByPlaceholder("Adicionar palavra").fill("palavraexcluida");
+  await page.locator("summary").filter({hasText:"Palavras ignoradas"}).click();
+  await page.getByLabel("Adicionar palavras").fill("palavraexcluida");
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   const req = page.waitForRequest(
@@ -302,17 +316,19 @@ test("Wordfish escolhe orientação sem escrever identificadores", async ({
   await page
     .getByLabel("Dataset", { exact: true })
     .selectOption("test-dataset");
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: /Posicionamento de textos/ }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByLabel("Método de posicionamento").selectOption("wordfish");
-  await page.getByLabel("Unidade do extremo inicial").selectOption("unit-a");
-  await page.getByLabel("Unidade do extremo final").selectOption("unit-a");
+  await expect(page.getByRole("button",{name:"Próximo",exact:true})).toBeEnabled();
+  await page.getByRole("button",{name:"Selecionar ID unit-a",exact:true}).click();
+  await page.getByLabel("Polo a selecionar").selectOption("1");
+  await page.getByRole("button",{name:"Selecionar ID unit-a",exact:true}).click();
   await expect(
     page.getByRole("button", { name: "Próximo", exact: true }),
   ).toBeDisabled();
-  await page.getByLabel("Unidade do extremo final").selectOption("unit-b");
+  await page.getByRole("button",{name:"Selecionar ID unit-b",exact:true}).click();
   await expect(
     page.getByRole("button", { name: "Próximo", exact: true }),
   ).toBeEnabled();
@@ -361,7 +377,7 @@ test("textos de tópico têm paginação independente do corpus", async ({
   });
   await page.goto("/analyses/topic-run");
   await page.getByRole("button", { name: "Tópicos", exact: true }).click();
-  await page.getByRole("button", { name: "Tópico 0", exact: true }).click();
+  await page.getByRole("button", { name: "Tópico 1", exact: true }).click();
   await expect(
     page.getByText("Texto da primeira página", { exact: true }),
   ).toBeVisible();
@@ -440,7 +456,7 @@ test("rascunho recupera filtros e nome sem reutilizar prévia antiga", async ({
     })
     .click();
   await page.getByRole("checkbox", { name: "Racismo", exact: true }).check();
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByLabel("Nome da análise").fill("Rascunho recuperável");
@@ -453,7 +469,7 @@ test("rascunho recupera filtros e nome sem reutilizar prévia antiga", async ({
   await expect(
     page.getByRole("button", { name: "Próximo", exact: true }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await expect(page.getByLabel("Nome da análise")).toHaveValue(
@@ -475,7 +491,7 @@ test("nome sugerido é editável e enviado quando nome fica vazio", async ({
   await page
     .getByLabel("Dataset", { exact: true })
     .selectOption("test-dataset");
-  await page.getByRole("button", { name: "Pré-visualizar corpus" }).click();
+  await page.getByRole("button", { name: "Atualizar prévia" }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: "Usar nome sugerido" }).click();
@@ -531,4 +547,63 @@ test("início atualizado e navegação móvel com fechamento por Escape", async 
     path: "test-results/dashboard-redesign-mobile.png",
     fullPage: true,
   });
+});
+
+test("prévia atrasada não substitui o corpus escolhido por último", async ({page}) => {
+  await authenticated(page);
+  let liberar!:()=>void;
+  const bloqueio=new Promise<void>(resolve=>{liberar=resolve;});
+  await page.route("**/api/corpus/preview",async route=>{
+    const id=route.request().postDataJSON().dataset_id;
+    if(id==="test-dataset") await bloqueio;
+    await route.fulfill({json:{total:id==="test-dataset"?15:1,items:[{text:id}]}});
+  });
+  await page.goto("/analyses/new");
+  const pendente=page.waitForRequest(r=>r.url().endsWith("/corpus/preview") && r.postDataJSON().dataset_id==="test-dataset");
+  await page.getByLabel("Dataset",{exact:true}).selectOption("test-dataset");
+  await pendente;
+  await page.getByLabel("Dataset",{exact:true}).selectOption("election-dataset");
+  await expect(page.getByRole("cell",{name:"election-dataset"})).toBeVisible();
+  const antiga=page.waitForResponse(r=>r.url().endsWith("/corpus/preview") && r.request().postDataJSON().dataset_id==="test-dataset");
+  liberar();await antiga;
+  await expect(page.getByRole("cell",{name:"election-dataset"})).toBeVisible();
+  await expect(page.getByText("15 documentos encontrados")).toHaveCount(0);
+});
+
+test("dicionários preservam quebras de linha, distinguem grupos e deduplicam termos", async ({page})=>{
+  await authenticated(page);
+  await page.goto("/analyses/new?method=dictionary");
+  await page.getByLabel("Dataset",{exact:true}).selectOption("test-dataset");
+  const next=page.getByRole("button",{name:"Próximo",exact:true});
+  await next.click();await next.click();
+  const first=page.getByLabel("Termos do dicionário").first();
+  await first.fill("pobre");
+  await first.press("End");await first.press("Enter");
+  await expect(first).toHaveValue("pobre\n");
+  await first.fill("pobre\nclasse social;pobre");
+  await page.getByRole("button",{name:"Adicionar dicionário"}).click();
+  await page.getByLabel("Termos do dicionário").nth(1).fill("racismo, RACISMO");
+  await next.click();
+  const sent=page.waitForRequest(r=>r.url().endsWith("/api/analyses") && r.method()==="POST");
+  await page.getByRole("button",{name:"Executar análise"}).click();
+  expect((await sent).postDataJSON().parameters.dictionaries.map((d:any)=>d.terms)).toEqual([["pobre","classe social"],["racismo"]]);
+});
+
+test("reconfigurar restaura parâmetros e usa o corpus preservado",async({page})=>{
+  await authenticated(page);
+  await page.route("**/api/analyses/preservado",r=>r.fulfill({json:{
+    id:"preservado", dataset_id:"test-dataset", analysis_type:"lexical", status:"completed",
+    execution:{snapshot_id:"snap"},filters:{layer2:["racism"]},
+    parameters:{min_frequency:7, max_terms:25, window:4,stopwords:["de"]}
+  }}));
+  await page.route("**/api/analyses/preservado/documents?*",r=>r.fulfill({json:{total:12,items:[{id:"f",text:"Amostra preservada"}]}}));
+  await page.goto("/analyses/new?reconfigure=preservado&ignore=exemplo");
+  await expect(page.getByLabel("Frequência mínima")).toHaveValue("7");
+  await page.getByRole("button",{name:"Próximo",exact:true}).click();
+  const req=page.waitForRequest(r=>r.url().endsWith("/api/analyses")&&r.method()==="POST");
+  await page.getByRole("button",{name:"Executar análise"}).click();
+  const sent=(await req).postDataJSON();
+  expect(sent.source_analysis_id).toBe("preservado");
+  expect(sent.filters.layer2).toEqual(["racism"]);
+  expect(sent.stopwords).toEqual(["de","exemplo"]);
 });

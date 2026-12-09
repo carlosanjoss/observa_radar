@@ -1,5 +1,6 @@
 "use client";
 import { dimensionNames, formatNumber } from "@/lib/result-export";
+import { researchLabel } from "@/lib/research-labels";
 export const fieldLabel = (key: string) =>
   dimensionNames[key] ||
   (
@@ -12,7 +13,7 @@ export const fieldLabel = (key: string) =>
       min_topic_size: "Tamanho mínimo do tópico",
       min_frequency: "Frequência mínima",
       max_terms: "Máximo de termos",
-      window: "Janela de coocorrência",
+      target_term:"Termo-alvo",target_terms:"Termos-alvo",max_examples:"Exemplos por página",reference_labels:"Rótulos de referência",unit_identity:"Identificação da unidade",reference_groups:"Grupos de referência",cross_dimensions:"Dimensões do cruzamento",window: "Janela de contexto",
       seed: "Semente",
       unit: "Unidade",
       stopwords: "Palavras ignoradas",
@@ -36,7 +37,7 @@ export function readable(value: any): string {
           ? Object.entries(value)
               .map(([k, v]) => `${k}: ${readable(v)}`)
               .join("; ")
-          : String(value);
+          : /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value).split("-").reverse().join("/") : researchLabel(value);
 }
 export default function CorpusSummary({ run }: { run: any }) {
   const f = run.filters || {};
@@ -54,8 +55,8 @@ export default function CorpusSummary({ run }: { run: any }) {
         <div>
           <dt>Período</dt>
           <dd>
-            {f.start_date || "Sem início definido"} →{" "}
-            {f.end_date || "Sem fim definido"}
+            {readable(f.start_date) !== "—" ? readable(f.start_date) : "Sem início definido"} →{" "}
+            {readable(f.end_date) !== "—" ? readable(f.end_date) : "Sem fim definido"}
           </dd>
         </div>
         <div>
@@ -63,12 +64,12 @@ export default function CorpusSummary({ run }: { run: any }) {
           <dd>{readable(f.platform || "Todas")}</dd>
         </div>
         <div>
-          <dt>Camada 2</dt>
+          <dt>Camada 1</dt><dd>{f.layer1 == null ? "Todas" : (Array.isArray(f.layer1) ? f.layer1 : [f.layer1]).map(researchLabel).join(", ")}</dd></div><div><dt>Camada 2</dt>
           <dd>{readable(f.layer2 || "Todos os tipos")}</dd>
         </div>
       </dl>
       {!!Object.keys(f).filter(
-        (k) => !["start_date", "end_date", "platform", "layer2"].includes(k),
+        (k) => !["start_date", "end_date", "platform", "layer1", "layer2"].includes(k),
       ).length && (
         <details>
           <summary>Outros filtros registrados</summary>
@@ -76,7 +77,7 @@ export default function CorpusSummary({ run }: { run: any }) {
             {Object.entries(f)
               .filter(
                 ([k]) =>
-                  !["start_date", "end_date", "platform", "layer2"].includes(k),
+                  !["start_date", "end_date", "platform", "layer1", "layer2"].includes(k),
               )
               .map(([k, v]) => (
                 <div key={k}>

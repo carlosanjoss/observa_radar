@@ -1,4 +1,5 @@
 "use client";
+import {CrossTable,TimeBreakdown,Occurrences,periodLabel} from './research-panels';
 import ResultIntegrity from './result-integrity';
 import {scalingQuality} from '@/lib/result-quality';
 import { useState, useEffect, type ReactNode } from "react";
@@ -64,7 +65,7 @@ function Bars({
   signed = false,
   onSelect,
 }: {
-  rows: { name: string; value: number }[];
+  rows: { name: string; value: number; key?:string }[];
   limit?: number;
   signed?: boolean;
   onSelect?: (name: string) => void;
@@ -106,7 +107,7 @@ function Bars({
               tickLine={false}
               tick={{ fill: "#35435d", fontSize: 12 }}
               tickFormatter={(v) =>
-                String(v).length > 22 ? String(v).slice(0, 20) + "…" : v
+                String(v)
               }
             />
             <Tooltip
@@ -123,7 +124,7 @@ function Bars({
             />
             {signed && <ReferenceLine x={0} stroke="#8a96aa" />}
             <Bar
-              onClick={(entry: any) => onSelect?.(entry.name)}
+              onClick={(entry: any) => onSelect?.(entry.payload?.key ?? entry.key ?? entry.name)}
               cursor={onSelect ? "pointer" : "default"}
               dataKey="value"
               fill={signed ? "#238b84" : "#7760d7"}
@@ -170,7 +171,7 @@ function Bars({
                       <button
                         className="text-button"
                         disabled={r.name === "(ausente)"}
-                        onClick={() => onSelect(r.name)}
+                        onClick={() => onSelect(r.key ?? r.name)}
                       >
                         Ver textos de {r.name}
                       </button>
@@ -353,8 +354,10 @@ export default function ResultCharts({
   useEffect(()=>{onViewChange?.({limit,dimension,network});},[limit,dimension,network,onViewChange]);
   const visibleValues=(dimension:string,values:any)=>Object.entries(values||{}).filter(([name])=>(showMissing||name!=="(ausente)")&&!(dimension==="layer3"&&name.toUpperCase()==="ABSTAIN"));
   const counts = Object.entries(data.counts || {}).filter(([dimension,v]) => dimension!=="author" && visibleValues(dimension,v).length>0);
-  const current = counts.find(([key]) => key === dimension) || counts[0];
-  const terms = [...(data.terms || [])].sort(
+  const free = counts.filter(([key]) => ![].concat(data.applied_filters?.[key] ?? []).length);
+  const current = counts.find(([key]) => key === dimension) || free.find(([k])=>k===data.cross_dimensions?.[0]) || free[0];
+  const [inverted,setInverted]=useState(false);
+  const terms = [...(data.analysis_type==='dictionary'?[]:data.terms || [])].filter(t=>typeof t==='object').sort(
     (a, b) => b.frequency - a.frequency,
   );
   const filteredTerms = terms;
@@ -379,7 +382,9 @@ export default function ResultCharts({
         {Object.values(data.counts||{}).some((values:any)=>Object.prototype.hasOwnProperty.call(values,"(ausente)"))&&<label><input type="checkbox" checked={showMissing} onChange={(event)=>setShowMissing(event.target.checked)}/> Incluir valores ausentes</label>}
       </div>
       <div className="result-charts">
+        {data.counts?.layer3 && <p>Abstenções da Camada 3 no recorte: {formatNumber(Object.entries(data.counts.layer3).reduce((n,[k,v])=>n+(k.trim().toUpperCase()==='ABSTAIN'?Number(v):0),0))} de {formatNumber(data.total)} documentos.</p>}
         {data.identity_audit && <Card id="identity-audit" title="Qualidade da identificação dos perfis" caption="Diagnóstico dos identificadores armazenados"><p>{data.identity_audit.native_id_nodes} perfis com ID nativo · {data.identity_audit.fallback_nodes} dependem de identificação por nome.</p><p>{data.identity_audit.note}</p><p>{data.identity_audit.shared_labels?.length||0} nomes compartilhados por perfis distintos. Os identificadores estão preservados no JSON.</p></Card>}
+        {data.time_series?.length>0 && !data.date_timezone && <p>Série histórica com o fuso da execução original. Reconfigure para gerar datas no fuso de São Paulo.</p>}
         {data.time_series?.length > 0 && (
           <Card
             id="temporal"
@@ -406,7 +411,7 @@ export default function ResultCharts({
                     stroke="#e7ebf2"
                   />
                   <XAxis
-                    dataKey="period"
+                    dataKey="period" tickFormatter={periodLabel}
                     axisLine={false}
                     tickLine={false}
                     minTickGap={32}
@@ -450,7 +455,7 @@ export default function ResultCharts({
                   <tbody>
                     {data.time_series.map((r: any) => (
                       <tr key={r.period}>
-                        <th>{r.period}</th>
+                        <th>{periodLabel(r.period)}</th>
                         <td>{formatNumber(r.count)}</td>
                         {onExplore && (
                           <td>
@@ -476,6 +481,8 @@ export default function ResultCharts({
             </details>
           </Card>
         )}
+        {!current && counts.length>0 && <p>Todas as dimensões disponíveis estão filtradas. Consultar distribuição: {counts.map(([key])=><button key={key} onClick={()=>setDimension(key)}>{names[key]||key}</button>)}</p>}
+        {data.time_breakdown?.length>0&&<Card wide id="time-breakdown" title="Série temporal por grupo" caption="Percentuais usam todos os documentos do período. Categorias podem se sobrepor."><TimeBreakdown data={data}/></Card>}
         {current && (
           <Card
             id="distribution"
@@ -511,15 +518,15 @@ export default function ResultCharts({
                       if (value !== "(ausente)")
                         onExplore({
                           dimension: current[0],
-                          value: Object.keys(current[1] as object).find((raw)=>researchLabel(raw)===value)||value,
+                          value,
                           label:
-                            (names[current[0]] || current[0]) + ": " + value,
+                            (names[current[0]] || current[0]) + ": " + researchLabel(value),
                         });
                     }
                   : undefined
               }
               rows={visibleValues(current[0],current[1]).map(
-                ([name, value]) => ({ name:researchLabel(name), value: Number(value) }),
+                ([name, value]) => ({ key:name, name:researchLabel(name), value: Number(value) }),
               )}
               limit={limit}
             />
@@ -530,25 +537,25 @@ export default function ResultCharts({
             <Card
               id="word-cloud"
               title="Palavras em destaque"
-              caption={`Até 45 de ${terms.length} termos · tamanho proporcional à raiz da frequência`}
+              caption={`${Math.min(45,terms.length)} de ${terms.length} · tamanho proporcional à raiz da frequência`}
             >
               <WordCloud terms={filteredTerms} onSelect={onIgnoreTerm} />
             </Card>
             <Card
               id="term-frequency"
               title="Frequência dos termos"
-              caption={`Até ${limit} de ${terms.length} termos mais frequentes`}
+              caption={`${Math.min(limit,terms.length)} de ${terms.length} termos por frequência`}
             >
               <Bars
                 onSelect={
-                  onExplore
+                  onIgnoreTerm || (onExplore
                     ? (value) =>
                         onExplore({
                           dimension: "keyword",
                           value,
                           label: "Texto contém: " + value,
                         })
-                    : undefined
+                    : undefined)
                 }
                 rows={filteredTerms.map((t) => ({ name: t.term, value: t.frequency }))}
                 limit={limit}
@@ -587,6 +594,10 @@ export default function ResultCharts({
               limit={limit}
             />
           </Card>
+          <Card id="topics-table" title="Tópicos em tabela" wide caption={"Documentos elegíveis: "+formatNumber(data.eligible_documents ?? data.total ?? data.topics.reduce((n:number,t:any)=>n+t.count,0))+" · sem atribuição: "+formatNumber(data.excluded_documents||0)}>
+            <ResultTable rows={data.topics.map((t:any)=>({topic:t.algorithmic_topic,documents:t.count,percent:formatNumber(100*t.proportion)+"%",terms:t.terms.map((v:any)=>v.term).join(", ")}))} columns={[["topic","Tópico"],["documents","Documentos"],["percent","% dos elegíveis"],["terms","Palavras associadas"]]}/>
+          </Card>
+          {Object.entries(data.topic_crossings||{}).map(([dim,rows])=>Array.isArray(rows)&&rows.length>0&&<Card key={dim} id={"topic-"+dim} title={"Tópicos por "+(names[dim]||"dia")}><ResultTable rows={rows.map((r:any)=>({...r,topic:data.topics.find((t:any)=>t.id===r.topic_id)?.algorithmic_topic,value:dim==="day"?periodLabel(r.value):researchLabel(r.value)}))} columns={[["topic","Tópico"],["value",names[dim]||"Dia"],["count","Documentos"]]}/></Card>)}
           {data.topic_diagnostics && (
             <Card
               id="topic-diagnostics"
@@ -626,8 +637,8 @@ export default function ResultCharts({
                     {data.topic_diagnostics.overlap_candidates.map(
                       (oc: any, i: number) => (
                         <div key={i} className="overlap-pair">
-                          <strong>Tópico {oc.left}</strong> ×{" "}
-                          <strong>Tópico {oc.right}</strong>
+                          <strong>Tópico {Number(oc.left)+1}</strong> ×{" "}
+                          <strong>Tópico {Number(oc.right)+1}</strong>
                           <span> Jaccard {oc.jaccard}</span>
                           <span className="shared-terms">
                             Compartilham: {oc.shared_terms.join(", ")}
@@ -655,61 +666,24 @@ export default function ResultCharts({
             title={`Concordância · “${data.target_term}”`}
             caption={`${data.total_matches} ocorrências · janela de ±${data.window} palavras`}
           >
-            <div className="concordance-examples">
-              {data.examples.map((ex: any, i: number) => (
-                <div key={i} className="concordance-row">
-                  <span className="concordance-left">{ex.left}</span>
-                  <strong className="concordance-term">{ex.term}</strong>
-                  <span className="concordance-right">{ex.right}</span>
-                  <span className="concordance-meta">
-                    {ex.platform} · {ex.created_at ? new Date(ex.created_at).toLocaleDateString("pt-BR") : "—"}
-                  </span>
-                </div>
-              ))}
-              {!data.examples.length && <p>Nenhuma ocorrência encontrada no recorte.</p>}
-            </div>
-            {data.collocates?.length > 0 && (
-              <div className="collocates">
-                <h4>Colocações (palavras próximas ao termo-alvo)</h4>
-                <Bars
-                  rows={data.collocates.map((c: any) => ({ name: c.term, value: c.frequency }))}
-                  limit={limit}
-                />
-              </div>
-            )}
+            <Occurrences data={data}/>
+          </Card>
+          <Card id="collocations" title="Colocações" caption="A frequência mede ocorrências na janela. O logDice mede a associação por documentos.">
+            <ResultTable rows={data.collocates||[]} columns={[["term","Palavra"],["frequency","Ocorrências"],["logdice","logDice"]]}/>
           </Card>
           </>
         )}
         {data.analysis_type === 'dictionary' && (
           <>
-          <Card
-            id="dictionary"
-            title={`Dicionário · "${data.dictionary_name}"`}
-            caption={`Agrupado por ${data.dimension} · ${data.results.length} termo(s)`}
-          >
-            <div className="dictionary-results">
-              {data.results.map((r: any) => (
-                <div key={r.term} className="dictionary-term">
-                  <strong>{r.term}</strong>
-                  <span>Total: {r.total_count}</span>
-                  <div className="dictionary-breakdown">
-                    {r.by_dimension.map((d: any) => (
-                      <span key={d.dimension_value}>
-                        {d.dimension_value}: {d.count}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="dictionary-summary">
-              <h4>Resumo por dimensão</h4>
-              <Bars
-                rows={data.dimension_summary.map((d: any) => ({ name: d.dimension_value, value: d.total_terms_found }))}
-                limit={limit}
-              />
-            </div>
-          </Card>
+          {(data.dictionaries || [data]).map((dict:any,index:number)=>{
+            const found=(dict.results||[]).filter((r:any)=>r.total_count>0);
+            const rows=(dict.results||[]).flatMap((r:any)=>r.by_dimension.map((g:any)=>({...g,term:r.term,group:researchLabel(g.dimension_value),percent:formatNumber(100*g.documents_with_term/g.total_documents)+"%"})));
+            return <Card key={index} wide id={"dictionary-"+index} title={dict.dictionary_name || dict.name || "Dicionário temático"} caption={"Termos pesquisados: "+(dict.results?.length||0)+" · Com ocorrência: "+found.length}>
+              <p>A tabela compara a contagem de cada termo e a proporção de documentos com o termo dentro de cada grupo.</p>
+              {!found.length?<p role="status">Nenhuma ocorrência. Confira a grafia e os separadores dos termos.</p>:<Bars rows={dict.results.map((r:any)=>({name:r.term,value:r.total_count}))} limit={limit}/>}
+              <details><summary>Consultar contagens e proporções por grupo</summary><ResultTable rows={rows} columns={[["term","Termo"],["group",names[dict.dimension || data.dimension]||"Grupo"],["count",data.dictionaries?"Ocorrências":"Contagem registrada"],["documents_with_term","Textos com o termo"],["total_documents","Textos do grupo"],["percent","% de textos com o termo"]]}/></details>
+            </Card>
+          })}
           </>
         )}
         {data.analysis_type === 'contrast' && (
@@ -742,10 +716,11 @@ export default function ResultCharts({
             title="Posições estimadas"
             caption={`Até ${limit} de ${data.positions.length} unidades · sem interpretação automática dos extremos`}
           >
+            {data.analysis_type==="wordfish"&&<label><input type="checkbox" checked={inverted} onChange={e=>setInverted(e.target.checked)}/> Inverter escala na visualização</label>}
             <Bars
               rows={data.positions.map((p: any) => ({
                 name: p.label || p.unit,
-                value: p.position,
+                value: (inverted?-1:1)*p.position,
               }))}
               limit={limit}
               signed
@@ -765,7 +740,8 @@ export default function ResultCharts({
             <NetworkChart data={data} initialView={network} onViewChange={setNetwork} onIgnoreTerm={onIgnoreTerm}/>
           </Card>
         )}
-        {data.coverage && (
+        {data.coverage?.status && <Card id="corpus-coverage" title="Cobertura do recorte"><p>{data.coverage.status==="complete" ? `${formatNumber(data.coverage.processed)} de ${formatNumber(data.coverage.eligible)} documentos processados.` : `Execução anterior: ${formatNumber(data.coverage.processed)} documentos processados. A cobertura integral não foi verificada; reconfigure para consultar todo o recorte.`}</p>{data.coverage.second&&<p>Segundo recorte: {formatNumber(data.coverage.second.processed)} de {formatNumber(data.coverage.second.eligible)} documentos.</p>}</Card>}
+        {data.coverage && data.directed && (
           <Card
             id="coverage"
             title="Cobertura das interações"
@@ -820,14 +796,7 @@ export default function ResultCharts({
             caption="Um documento multirrótulo pode participar de várias combinações"
             wide
           >
-            <ResultTable
-              rows={data.contingency.map((row:any)=>({...row,row:researchLabel(row.row),column:researchLabel(row.column)}))}
-              columns={[
-                ["row", names[data.cross_dimensions?.[0]] || "Dimensão 1"],
-                ["column", names[data.cross_dimensions?.[1]] || "Dimensão 2"],
-                ["count", "Documentos"],
-              ]}
-            />
+            <CrossTable data={data}/>
           </Card>
         )}
         {data.directed && data.nodes?.length > 0 && (

@@ -1,6 +1,9 @@
 import os
 from collections import Counter
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from .text import tokens,DEFAULT_STOPWORDS
+from .matching import form_normalizer
 
 def run(records, method, p,progress=None):
     import numpy as np
@@ -8,7 +11,11 @@ def run(records, method, p,progress=None):
     report=progress or (lambda *_:None)
     words=p.get('stopwords',DEFAULT_STOPWORDS)
     if not isinstance(words,list) or any(not isinstance(w,str) for w in words):raise ValueError('Stopwords devem ser uma lista de palavras.')
-    stops=set(w.lower() for w in words)
+    mode = p.get('normalization', p.get('word_form', 'none'))
+    normalize = form_normalizer(mode)
+    stops={normalize(w.casefold()) for w in words}
+    def prepared(text):
+        return [word for token in tokens(text, ()) if (word := normalize(token)) not in stops]
     if len(records) < 3: raise ValueError('Modelagem de tópicos exige pelo menos três documentos.')
     features = int(p.get('max_features', 10000))
     if not 2 <= features <= 100000: raise ValueError('Parâmetros de vocabulário inválidos.')
@@ -17,7 +24,12 @@ def run(records, method, p,progress=None):
     if not 1 <= top_n <= 50: raise ValueError('top_n deve estar entre 1 e 50.')
     if method == 'lda':
         vectorizer = CountVectorizer(analyzer=lambda x:x,max_features=features)
-        matrix=vectorizer.fit_transform(tokens(r.get('text',''),stops) for r in records)
+        try:
+            matrix=vectorizer.fit_transform(prepared(r.get('text')) for r in records)
+        except ValueError as exc:
+            if 'empty vocabulary' in str(exc):
+                raise ValueError('Não há vocabulário após a limpeza dos textos.') from exc
+            raise
         names=vectorizer.get_feature_names_out()
         if not matrix.shape[1]:raise ValueError('Não há vocabulário após preparação.')
         from sklearn.decomposition import LatentDirichletAllocation
@@ -25,11 +37,17 @@ def run(records, method, p,progress=None):
         if not 2 <= count <= 100 or not 1 <= iterations <= 200: raise ValueError('Parâmetros LDA inválidos.')
         model = LatentDirichletAllocation(n_components=count, max_iter=iterations, random_state=seed, learning_method='batch', n_jobs=1)
         report('Ajustando LDA',60,{'processed_documents':len(records),'phase':'lda_vocabulary'})
-        model.fit(matrix)
-        labels=[];scores=[]
-        for start in range(0,len(records),512):
-            probabilities=model.transform(matrix[start:start+512]);labels.extend(probabilities.argmax(axis=1).tolist());scores.extend(probabilities.max(axis=1).tolist())
-            report('Atribuindo tópicos LDA',75,{'processed_documents':min(start+512,len(records)),'total_documents':len(records),'phase':'lda_assignments'})
+        valid=np.flatnonzero(matrix.getnnz(axis=1))
+        if len(valid)<2:
+            raise ValueError('Modelagem de tópicos exige ao menos dois textos com vocabulário utilizável.')
+        model.fit(matrix[valid])
+        labels=[None]*len(records);scores=[None]*len(records)
+        for start in range(0,len(valid),512):
+            indices=valid[start:start+512]
+            probabilities=model.transform(matrix[indices])
+            for index,label,score in zip(indices,probabilities.argmax(axis=1),probabilities.max(axis=1)):
+                labels[index],scores[index]=int(label),float(score)
+            report('Atribuindo tópicos LDA',75,{'processed_documents':min(start+512,len(valid)),'total_documents':len(valid),'phase':'lda_assignments'})
         terms = {i: [{'term': str(names[j]), 'weight': float(weights[j]/weights.sum())} for j in np.argsort(weights)[-top_n:][::-1]] for i, weights in enumerate(model.components_)}
         model_info = {'model': 'sklearn.decomposition.LatentDirichletAllocation', 'seed': seed}
     else:
@@ -54,12 +72,51 @@ def run(records, method, p,progress=None):
         bv = CountVectorizer(tokenizer=str.split, token_pattern=None, lowercase=False, max_features=int(p.get('max_features', 10000)))
         model = BERTopic(embedding_model=embedding, vectorizer_model=bv, umap_model=UMAP(n_neighbors=min(15,len(records)-1), n_components=min(5,len(records)-2), random_state=seed, init='random',low_memory=True), hdbscan_model=HDBSCAN(min_cluster_size=size, prediction_data=False), top_n_words=top_n, low_memory=True,calculate_probabilities=False, verbose=False)
         report('Agrupando embeddings e extraindo tópicos',70,{'processed_documents':len(records),'phase':'topic_clustering'})
-        try:labels, _ = model.fit_transform([' '.join(tokens(r.get('text',''),stops)) for r in records], embeddings=embeddings)
+        try:
+            valid=[];documents=[]
+            for index,row in enumerate(records):
+                text = str(row.get('text') or '').strip()
+                if text:
+                    valid.append(index)
+                    documents.append(' '.join(prepared(text)))
+            if len(valid) < max(3,size) or not any(documents):
+                raise ValueError('Modelagem de tópicos sem textos ou vocabulário suficientes para BERTopic.')
+            eligible_embeddings=embeddings if len(valid)==len(records) else embeddings[valid]
+            valid_labels, _ = model.fit_transform(documents, embeddings=eligible_embeddings)
+            labels=[None]*len(records)
+            for index,label in zip(valid,valid_labels):labels[index]=int(label)
         finally:del embeddings;temporary.cleanup()
-        terms = {i: [{'term': word, 'weight': float(weight)} for word,weight in model.get_topic(i)] for i in sorted(set(labels))}
+        terms = {i: [{'term': word, 'weight': float(weight)} for word,weight in model.get_topic(i)] for i in sorted(set(valid_labels))}
         model_info = {'model': model_name, 'revision': revision, 'seed': seed, 'outlier_topic': -1}
         model_info['max_sequence_length']=embedding.max_seq_length
         model_info['long_text_policy']=text_policy
         scores = [None] * len(labels)
-    counts = Counter(labels)
-    return {'topics': [{'id': int(i), 'algorithmic_topic': f'Tópico {i}' if i != -1 else 'Outliers', 'count': counts[i], 'proportion': counts[i]/len(records), 'terms': terms[i]} for i in sorted(terms)], 'assignments': [{'document_id': str(r['id']), 'topic_id': int(label), 'score': score} for r,label,score in zip(records,labels,scores)], 'model': model_info, 'notes': ['Tópicos são resultados computacionais. Nomes e interpretações científicas exigem validação humana.', 'LDA atribui cada documento ao tópico de maior probabilidade; BERTopic preserva o grupo de outliers -1.']}
+    counts = Counter(label for label in labels if label is not None)
+    eligible = sum(counts.values())
+    model_info.update(normalization=mode, language='pt')
+    assignments=[]
+    crossings={dimension:Counter() for dimension in ('platform','layer2','day')}
+    timezone = ZoneInfo(p.get('date_timezone') or 'America/Sao_Paulo')
+    for row,label,score in zip(records,labels,scores):
+        if label is None:continue
+        assignments.append({'document_id': str(row['id']), 'topic_id': int(label), 'score': score})
+        for dimension in ('platform','layer2'):
+            values=row.get(dimension)
+            values=values if isinstance(values,list) else [values]
+            crossings[dimension].update((label,str(value)) for value in set(values) if value is not None and value!='')
+        if row.get('created_at'):
+            try:
+                stamp=datetime.fromisoformat(str(row['created_at']))
+                day=(stamp.astimezone(timezone) if stamp.tzinfo else stamp).date().isoformat()
+                crossings['day'][label,day]+=1
+            except ValueError:pass
+    return {
+        'topics':[{'id':int(i),'algorithmic_topic':f'Tópico {i+1}' if i!=-1 else 'Sem tópico',
+                   'count':counts[i],'proportion':counts[i]/eligible,'terms':terms[i]} for i in sorted(terms)],
+        'assignments':assignments,'model':model_info,'eligible_documents':eligible,'excluded_documents':len(records)-eligible,
+        'topic_crossings':{dimension:[{'topic_id':int(label),'value':value,'count':count}
+            for (label,value),count in sorted(table.items())] for dimension,table in crossings.items()},
+        'notes':['As proporções usam os documentos elegíveis. No LDA, textos sem vocabulário utilizável ficam fora das atribuições.',
+                 'No BERTopic, as palavras ignoradas e o agrupamento das formas afetam os termos apresentados. Os embeddings usam o texto original.',
+                 'Grupos multirrótulo podem se sobrepor. O grupo -1 do BERTopic reúne documentos sem tópico.'],
+    }
