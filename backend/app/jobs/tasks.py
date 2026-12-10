@@ -84,20 +84,32 @@ def execute_analysis(self, analysis_id):
                     identifier=snapshot.analysis_id
             snapshot=db.get(CorpusSnapshot,identifier)
             metadata={'dataset_id':dataset.id,'schema':dataset.source_schema,'table':dataset.source_table,'adapter':dataset.adapter_config,'filters':run.filters,'user_id':run.user_id,'app_version':settings.app_version,'snapshot_id':identifier}
+            def tracked_batches(snapshot_identifier, summary):
+                for batch in snapshots.batches(db, snapshot_identifier):
+                    summary['documents'] += len(batch)
+                    for row in batch:
+                        if 'layer3' in row:
+                            summary['mapped'] = True
+                            labels = row['layer3']
+                            labels = labels if isinstance(labels, list) else [labels]
+                            summary['count'] += any(str(label).strip().casefold() == 'abstain' for label in labels)
+                    yield batch
+            abstentions = {'documents': 0, 'mapped': False, 'count': 0}
+            second_abstentions = abstentions.copy()
             if run.analysis_type=='descriptive':
                 from app.analyses.streaming import describe
                 parameters={'period':'month','cross_dimensions':['platform','layer1'],**run.parameters, 'date_timezone':dataset.adapter_config.get('date_timezone') or 'America/Sao_Paulo'}
-                result=describe(snapshots.batches(db,identifier),parameters,checkpoint)
+                result=describe(tracked_batches(identifier, abstentions),parameters,checkpoint)
                 result['provenance']={'algorithm':'descriptive','parameters':parameters,'document_count':snapshot.document_count,'corpus_sha256':snapshot.sha256,'metadata':metadata,'versions':{'app':settings.app_version,'engine':'streaming-descriptive-v1'}}
             elif run.analysis_type == 'concordance':
                 from app.analyses.occurrences import index_concordance
-                result = index_concordance(db, run, snapshots.batches(db, identifier), checkpoint)
+                result = index_concordance(db, run, tracked_batches(identifier, abstentions), checkpoint)
                 result['provenance'] = {'algorithm':run.analysis_type, 'parameters':run.parameters,
                     'document_count':snapshot.document_count, 'corpus_sha256':snapshot.sha256,
                     'metadata':metadata, 'versions':{'app':settings.app_version, 'engine':'kwic-v2'}}
             else:
                 from app.jobs.isolated import compute
-                records = (row for batch in snapshots.batches(db, identifier) for row in batch)
+                records = (row for batch in tracked_batches(identifier, abstentions) for row in batch)
                 if limit > 0 and snapshot.document_count > limit:
                     raise ValueError('Corpus preservado acima do limite deste método.')
                 contrast_records = None
@@ -107,12 +119,23 @@ def execute_analysis(self, analysis_id):
                         raise ValueError('Corpus do segundo recorte não foi preservado na execução original. Reconfigure a comparação.')
                     metadata['second_snapshot'] = {'id':second_id, 'sha256':second.sha256,
                         'document_count':second.document_count, 'filters':run.parameters['contrast_filters']}
-                    contrast_records = (row for batch in snapshots.batches(db, second_id) for row in batch)
+                    contrast_records = (row for batch in tracked_batches(second_id, second_abstentions) for row in batch)
                 result = compute(records, run.analysis_type, run.parameters, metadata, checkpoint, contrast_records=contrast_records)
             if run.analysis_type in ('dictionary','concordance','contrast'):
                 result['coverage'] = {'status':'complete', 'eligible':snapshot.document_count, 'processed':snapshot.document_count}
                 if run.analysis_type == 'contrast':
                     result['coverage']['second'] = {'eligible':second.document_count, 'processed':result['docs_b']}
+            if abstentions['mapped'] or second_abstentions['mapped']:
+                result['layer3_abstentions'] = {key: {field: data[field] for field in ('count', 'documents')}
+                    for key, data in (('a', abstentions), ('b', second_abstentions)) if data['mapped']}
+            if abstentions['mapped']:
+                result.setdefault('notes', []).append(
+                    f"Abstenções da Camada 3 no recorte{' A' if run.analysis_type == 'contrast' else ''}: "
+                    f"{abstentions['count']:,} de {abstentions['documents']:,} documentos.".replace(',', '.'))
+            if second_abstentions['mapped']:
+                result.setdefault('notes', []).append(
+                    f"Abstenções da Camada 3 no recorte B: {second_abstentions['count']:,} de "
+                    f"{second_abstentions['documents']:,} documentos.".replace(',', '.'))
             checkpoint('Salvando resultados',95)
             if 'hate_probability' in dataset.adapter_config.get('classification_join',{}).get('fields',{}):
                 result.setdefault('notes',[]).append('A coluna hate_probability fornece a probabilidade de ódio atribuída pelo modelo BERT a cada texto. Ela não é a taxa de erro da classificação; essa taxa exige comparação com rótulos humanos de referência.')

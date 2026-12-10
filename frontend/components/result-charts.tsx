@@ -59,6 +59,24 @@ function Card({
     </section>
   );
 }
+function axisLabelLines(label: string) {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of label.match(/\S{1,18}/gu) || []) {
+    if (line && line.length + word.length + 1 > 18) {
+      lines.push(line);
+      line = "";
+    }
+    line = line ? line + " " + word : word;
+  }
+  return [...lines, line];
+}
+
+function countCaption(count: number, limit: number, singular: string, plural: string) {
+  if (count === 1) return "1 " + singular;
+  return (count > limit ? limit + " de " : "") + formatNumber(count) + " " + plural;
+}
+
 function Bars({
   rows,
   limit = 12,
@@ -68,17 +86,18 @@ function Bars({
   rows: { name: string; value: number; key?:string }[];
   limit?: number;
   signed?: boolean;
-  onSelect?: (name: string) => void;
+  onSelect?: (key: string, label: string) => void;
 }) {
   const sorted = [...rows].sort((a, b) => b.value - a.value);
   const [tablePage,setTablePage]=useState(0);
   const currentPage=Math.min(tablePage,Math.max(0,Math.ceil(sorted.length/20)-1));
   const shown = sorted.slice(0, limit);
+  const rowHeight = Math.max(34, ...shown.map(row => axisLabelLines(row.name).length * 14 + 8));
   return (
     <>
       <div
         className="bars-container"
-        style={{ height: Math.max(220, shown.length * 34 + 40) }}
+        style={{ height: Math.max(220, shown.length * rowHeight + 40) }}
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
@@ -105,10 +124,15 @@ function Bars({
               width={150}
               axisLine={false}
               tickLine={false}
-              tick={{ fill: "#35435d", fontSize: 12 }}
-              tickFormatter={(v) =>
-                String(v)
-              }
+              interval={0}
+              tick={({ x, y, payload }) => {
+                const label = String(payload.value);
+                const lines = axisLabelLines(label);
+                return <text x={x} y={y} textAnchor="end" fill="#35435d" fontSize={12} fontFamily="monospace" aria-label={label}>
+                  <title>{label}</title>
+                  {lines.map((line, i) => <tspan key={i} x={x} dy={i === 0 ? 4 - (lines.length - 1) * 7 : 14}>{line}</tspan>)}
+                </text>;
+              }}
             />
             <Tooltip
               cursor={{ fill: "#f1f3fa" }}
@@ -124,7 +148,10 @@ function Bars({
             />
             {signed && <ReferenceLine x={0} stroke="#8a96aa" />}
             <Bar
-              onClick={(entry: any) => onSelect?.(entry.payload?.key ?? entry.key ?? entry.name)}
+              onClick={(entry: any) => {
+                const row = entry.payload ?? entry;
+                onSelect?.(row.key ?? row.name, row.name);
+              }}
               cursor={onSelect ? "pointer" : "default"}
               dataKey="value"
               fill={signed ? "#238b84" : "#7760d7"}
@@ -171,7 +198,7 @@ function Bars({
                       <button
                         className="text-button"
                         disabled={r.name === "(ausente)"}
-                        onClick={() => onSelect(r.key ?? r.name)}
+                        onClick={() => onSelect(r.key ?? r.name, r.name)}
                       >
                         Ver textos de {r.name}
                       </button>
@@ -182,7 +209,7 @@ function Bars({
             </tbody>
           </table>
         </div>
-        <div className="table-pager"><span>{sorted.length} valores · página {currentPage+1}</span><button disabled={!currentPage} onClick={()=>setTablePage(currentPage-1)}>Valores anteriores</button><button disabled={(currentPage+1)*20>=sorted.length} onClick={()=>setTablePage(currentPage+1)}>Próximos valores</button></div>
+        <div className="table-pager"><span>{sorted.length} {sorted.length === 1 ? "valor" : "valores"} · página {currentPage+1}</span><button disabled={!currentPage} onClick={()=>setTablePage(currentPage-1)}>Valores anteriores</button><button disabled={(currentPage+1)*20>=sorted.length} onClick={()=>setTablePage(currentPage+1)}>Próximos valores</button></div>
       </details>
     </>
   );
@@ -348,7 +375,12 @@ export default function ResultCharts({
   initialView?: any; onViewChange?: (view:any)=>void;
 }) {
   const [limit, setLimit] = useState([12,20,30].includes(initialView.limit)?initialView.limit:12);
-  const [dimension, setDimension] = useState(typeof initialView.dimension==='string'?initialView.dimension:'');
+  const [dimension, setDimension] = useState(() => {
+    const saved = initialView.dimension;
+    const filter = data.applied_filters?.[saved];
+    const restricted = Array.isArray(filter) ? filter.length > 0 : filter != null && filter !== "";
+    return typeof saved === "string" && !restricted ? saved : "";
+  });
   const [showMissing,setShowMissing]=useState(false);
   const [network,setNetwork] = useState(initialView.network||{});
   useEffect(()=>{onViewChange?.({limit,dimension,network});},[limit,dimension,network,onViewChange]);
@@ -382,7 +414,6 @@ export default function ResultCharts({
         {Object.values(data.counts||{}).some((values:any)=>Object.prototype.hasOwnProperty.call(values,"(ausente)"))&&<label><input type="checkbox" checked={showMissing} onChange={(event)=>setShowMissing(event.target.checked)}/> Incluir valores ausentes</label>}
       </div>
       <div className="result-charts">
-        {data.counts?.layer3 && <p>Abstenções da Camada 3 no recorte: {formatNumber(Object.entries(data.counts.layer3).reduce((n,[k,v])=>n+(k.trim().toUpperCase()==='ABSTAIN'?Number(v):0),0))} de {formatNumber(data.total)} documentos.</p>}
         {data.identity_audit && <Card id="identity-audit" title="Qualidade da identificação dos perfis" caption="Diagnóstico dos identificadores armazenados"><p>{data.identity_audit.native_id_nodes} perfis com ID nativo · {data.identity_audit.fallback_nodes} dependem de identificação por nome.</p><p>{data.identity_audit.note}</p><p>{data.identity_audit.shared_labels?.length||0} nomes compartilhados por perfis distintos. Os identificadores estão preservados no JSON.</p></Card>}
         {data.time_series?.length>0 && !data.date_timezone && <p>Série histórica com o fuso da execução original. Reconfigure para gerar datas no fuso de São Paulo.</p>}
         {data.time_series?.length > 0 && (
@@ -544,7 +575,7 @@ export default function ResultCharts({
             <Card
               id="term-frequency"
               title="Frequência dos termos"
-              caption={`${Math.min(limit,terms.length)} de ${terms.length} termos por frequência`}
+              caption={`${countCaption(terms.length,limit,"termo","termos")} por frequência`}
             >
               <Bars
                 onSelect={
@@ -568,26 +599,16 @@ export default function ResultCharts({
           <Card
             id="topics"
             title="Distribuição dos tópicos"
-            caption={`Até ${limit} de ${data.topics.length} tópicos · documentos atribuídos`}
+            caption={`${countCaption(data.topics.length,limit,"tópico","tópicos")} · documentos atribuídos`}
           >
             <Bars
               onSelect={
                 onExplore
-                  ? (value) => {
-                      const topic = data.topics.find(
-                        (t: any) =>
-                          (t.algorithmic_topic || `Tópico ${t.id}`) === value,
-                      );
-                      if (topic)
-                        onExplore({
-                          dimension: "topic",
-                          value: String(topic.topic_id ?? topic.id),
-                          label: value,
-                        });
-                    }
+                  ? (id, label) => onExplore({ dimension: "topic", value: id, label })
                   : undefined
               }
               rows={data.topics.map((t: any) => ({
+                key: String(t.topic_id ?? t.id),
                 name: t.algorithmic_topic || `Tópico ${t.id}`,
                 value: t.count,
               }))}
@@ -714,7 +735,7 @@ export default function ResultCharts({
           <Card
             id="positions"
             title="Posições estimadas"
-            caption={`Até ${limit} de ${data.positions.length} unidades · sem interpretação automática dos extremos`}
+            caption={`${countCaption(data.positions.length,limit,"unidade","unidades")} · sem interpretação automática dos extremos`}
           >
             {data.analysis_type==="wordfish"&&<label><input type="checkbox" checked={inverted} onChange={e=>setInverted(e.target.checked)}/> Inverter escala na visualização</label>}
             <Bars

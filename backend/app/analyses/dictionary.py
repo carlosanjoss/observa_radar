@@ -2,7 +2,7 @@
 from collections import Counter
 from .matching import WORD, TermMatcher, clean_terms, fold
 
-DIMENSIONS = ('platform', 'layer1', 'layer2', 'layer3', 'layer4', 'collection')
+DIMENSIONS = ('', 'platform', 'layer1', 'layer2', 'layer3', 'layer4', 'collection')
 
 
 def specifications(parameters):
@@ -42,7 +42,7 @@ def dictionary(records, parameters):
         hits = Counter(term for term, _, _ in matcher.find(words))
         values = row.get(dimension)
         groups = set(str(value) for value in (values if isinstance(values,list) else [values])
-                     if value is not None and value != '') or {'Não informado'}
+                     if value is not None and value != '') or ({'Não informado'} if dimension else {'Todo o recorte'})
         overlap |= len(groups) > 1
         group_docs.update(groups)
         occurrences.update(hits)

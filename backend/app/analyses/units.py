@@ -14,7 +14,7 @@ def unit_key(record,unit,identity='legacy_author'):
 
 def public_key(key, unit):
     key = str(key)
-    if unit != 'author' or (key.startswith('ID ') and len(key)==23):
+    if unit != 'author' or (key.startswith('ID ') and len(key)==23 and all(ch in '0123456789abcdef' for ch in key[3:])):
         return key
     try:
         parts = json.loads(key)
@@ -30,6 +30,8 @@ def public_parameters(parameters):
     unit = p.get('unit','document')
     if 'references' in p:
         p['references'] = {public_key(k,unit):v for k,v in p['references'].items()}
+    if 'reference_lengths' in p:
+        p['reference_lengths'] = {public_key(k,unit):v for k,v in p['reference_lengths'].items()}
     if 'direction' in p and p['direction']:
         p['direction'] = [public_key(k,unit) for k in p['direction']]
     p.pop('reference_labels', None)
@@ -60,7 +62,9 @@ def public_network(result):
     def code(raw):
         return 'ID ' + hashlib.sha256(str(raw).encode()).hexdigest()[:20]
     data = dict(result)
-    data['nodes']=[{**node,'id':code(node['id']),'label':code(node['id'])} for node in result.get('nodes',[])]
+    metrics = ('platform','identity_basis','in_degree','out_degree','weighted_degree')
+    data['nodes']=[{**{field:node[field] for field in metrics if field in node},
+                    'id':code(node['id']),'label':code(node['id'])} for node in result.get('nodes',[])]
     data['edges']=[{**edge,'source':code(edge['source']),'target':code(edge['target'])} for edge in result.get('edges',[])]
     if result.get('identity_audit'):
         audit = dict(result['identity_audit'])

@@ -66,26 +66,45 @@ def run(records, method, p):
         groups[str(key)].extend(t)
         for group in reference_groups:
             if _group_matches(r,group):group_members[group['id']].add(str(key))
-    if len(groups) < 3: raise ValueError('Escalonamento exige pelo menos três unidades.')
+    excluded = {key for key, terms in groups.items() if not terms}
+    for key in excluded:
+        del groups[key]
+    if len(groups) < 3:
+        raise ValueError('Escalonamento exige pelo menos três unidades com termos após a preparação.')
     from .quality import vocabulary_diagnostics
-    diagnostics=vocabulary_diagnostics(groups)
-    if diagnostics['empty_units']:raise ValueError(f"Escalonamento possui {diagnostics['empty_units']} unidades sem termos após a preparação. Revise o recorte e as stopwords.")
+    diagnostics = vocabulary_diagnostics(groups)
+    diagnostics['empty_units'] = len(excluded)
+    diagnostics['short_units'] = sum(len(terms) < 10 for terms in groups.values())
     references = p.get('references', {})
     if method == 'wordscores':
         if not isinstance(references,dict): raise ValueError('Referências inválidas.')
+        if excluded.intersection(map(str, references)):
+            raise ValueError('Referência sem termos após a preparação. Selecione outro texto ou revise as palavras ignoradas.')
         if any(str(key) not in groups for key in references): raise ValueError('Referência fora do corpus.')
         references = {str(k): float(v) for k,v in references.items()}
         if not all(math.isfinite(v) for v in references.values()): raise ValueError('Posições de referência devem ser finitas.')
         for group in reference_groups:
-            members=group_members[group['id']]
+            members=group_members[group['id']] - excluded
             if not members: raise ValueError('Grupo de referência sem documentos no recorte preservado.')
             for key in members:
                 if key in references and references[key]!=float(group['position']): raise ValueError('Grupos de referência com posições conflitantes para o mesmo documento.')
                 references[key]=float(group['position'])
         if len(references)<2 or len(set(references.values()))<2: raise ValueError('Informe pelo menos duas referências com posições distintas.')
     direction = p.get('direction')
+    if method == 'wordfish' and isinstance(direction, list) and excluded.intersection(map(str, direction)):
+        raise ValueError('Wordfish tem uma referência sem termos. Troque a referência ou use orientação automática.')
     if method == 'wordfish' and direction and (not isinstance(direction,list) or len(direction)!=2 or direction[0]==direction[1] or any(str(k) not in groups for k in direction)):
         raise ValueError('Selecione dois textos distintos do recorte para orientar a escala, ou deixe a orientação automática.')
+    if method == 'wordfish':
+        cells = len(groups) * diagnostics['vocabulary_terms']
+        # quanteda's fit uses dense working matrices in addition to the input.
+        if cells > 30_000_000:
+            raise ValueError(
+                f"Wordfish requer uma matriz de {len(groups):,} unidades × "
+                f"{diagnostics['vocabulary_terms']:,} termos neste recorte. "
+                "A capacidade de ajuste é de até 30 milhões de células. "
+                "Refine o recorte ou agrupe por autor para reduzir o número de unidades."
+            )
     payload = {'method':method, 'units':list(groups), 'texts':[' '.join(v) for v in groups.values()], 'references':references, 'direction':direction, 'seed':int(p.get('seed',42))}
     completed = subprocess.run([executable, str(Path(__file__).with_suffix('.R'))], input=json.dumps(payload), text=True, encoding='utf-8', capture_output=True, timeout=1800, check=False)
     if completed.returncode: raise ValueError('quanteda não concluiu o ajuste. Verifique vocabulário, referências e dependências do runtime R.')
@@ -102,8 +121,12 @@ def run(records, method, p):
         position['label']=str(position.get('unit')) if unit=='author' else 'ID '+str(position.get('unit'))
     result['references'] = references
     if reference_groups:
-        result['reference_groups']=[{**group,'document_count':len(group_members[group['id']])} for group in reference_groups]
+        result['reference_groups']=[{**group,'document_count':len(group_members[group['id']] - excluded), 'excluded_empty_units':len(group_members[group['id']] & excluded)} for group in reference_groups]
     result['direction'] = direction
     result['notes'] = ['Escalas não recebem interpretações políticas automáticas. Wordscores usa previsão não reescalonada; O sinal da escala Wordfish depende da orientação; ele pode ser invertido para a leitura.']
+    if excluded:
+        result['notes'].append(f'{len(excluded)} unidades sem termos após a preparação foram excluídas da estimação.')
+    if diagnostics['short_units']:
+        result['notes'].append(f"{diagnostics['short_units']} unidades com menos de 10 termos foram estimadas. Interprete as posições com cautela.")
     if unit=='author':result['notes'].append('Autores são agrupados pelo nome armazenado. Homônimos podem ser unidos; variantes podem separar uma pessoa. Novas análises também distinguem plataformas.')
     return result

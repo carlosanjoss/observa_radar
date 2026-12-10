@@ -80,3 +80,37 @@ def test_kwic_index_sorts_and_filters_before_pagination(client):
     resp=web.get('/api/analyses/kwic/occurrences',params={'page_size':1,'page':2,'platform':'A','order':'left'})
     assert resp.status_code==200,resp.text
     assert resp.json()['items'][0]['document_id']=='1' and resp.json()['total']==2
+
+def test_dictionary_without_grouping_uses_entire_corpus():
+    rows = [{'text': 'pobre pobre'}, {'text': 'outro'}]
+    result = dictionary(rows, {'terms': ['pobre'], 'dimension': ''})
+    assert result['results'][0]['by_dimension'] == [{
+        'dimension_value': 'Todo o recorte', 'count': 2, 'documents_with_term': 1,
+        'total_documents': 2, 'frequency': 0.5,
+    }]
+
+
+def test_wordfish_rejects_oversized_dense_fit_before_starting_r(monkeypatch):
+    from app.analyses import scaling, quality
+    monkeypatch.setattr(scaling.shutil, 'which', lambda _: '/fixture/Rscript')
+    monkeypatch.setattr(quality, 'vocabulary_diagnostics', lambda _: {'vocabulary_terms': 10_000_001})
+    monkeypatch.setattr(scaling.subprocess, 'run', lambda *a, **k: pytest.fail('unexpected R process'))
+    rows = [{'id': str(i), 'text': 'saúde pública'} for i in range(3)]
+    with pytest.raises(ValueError, match='30 milhões de células'):
+        scaling.run(rows, 'wordfish', {})
+
+
+def test_legacy_reference_metadata_does_not_reveal_author_names(client):
+    web, db = client
+    db.add(DatasetRegistry(id='history-data',display_name='Controle',source_schema='',source_table='fixture',is_active=True))
+    db.add(AnalysisRun(id='private-units',user_id='ADMIN',dataset_id='history-data',name='Controle',
+        analysis_type='wordscores',status='completed',parameters={
+            'unit':'author','references':{'raw-author':-1},'reference_lengths':{'raw-author':21},
+            'reference_labels':{'raw-author':'raw-author'},
+        }))
+    db.commit()
+    login(web, 'admin')
+    for url in ('/api/analyses', '/api/analyses/private-units', '/api/analyses/private-units/export'):
+        response = web.get(url)
+        assert response.status_code == 200
+        assert 'raw-author' not in response.text

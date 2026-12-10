@@ -215,11 +215,13 @@ class ReferenceGroups(SelectionRequest):
 def reference_groups(payload: ReferenceGroups, user: User = Depends(current_user), db: Session = Depends(get_db)):
     from app.analyses.scaling import _validate_groups, _group_matches
     _validate_groups(payload.groups)
-    counts = {g['id']:{'id':g['id'],'count':0,'overlap':0} for g in payload.groups}
+    counts = {g['id']:{'id':g['id'],'count':0,'overlap':0,'short_texts':0} for g in payload.groups}
     for batch in selection_batches(payload,user,db,['platform','layer2','created_at','text']):
         for row in batch:
             matches = [g['id'] for g in payload.groups if _group_matches(row,g)]
+            short_text = len(str(row.get('text') or '').strip()) < 80
             for key in matches:
+                counts[key]['short_texts'] += int(short_text)
                 counts[key]['count'] += 1
                 counts[key]['overlap'] += int(len(matches)>1)
     return {'groups':list(counts.values())}

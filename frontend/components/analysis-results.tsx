@@ -58,7 +58,7 @@ import ResultCharts from "./result-charts";
 import ResetPassword from "./reset-password";
 import ExportMenu from "./export-menu";
 import DocumentList from "./document-list";
-import CorpusSummary, {fieldLabel,readable} from "./corpus-summary";
+import CorpusSummary, {fieldLabel,readable,parameterValue,reviewParameters} from "./corpus-summary";
 import { ResearchTools } from './projects';
 import TopicReview from './topic-review';
 import { loadAccountState, saveAccountState } from '@/lib/account-state';
@@ -510,6 +510,11 @@ export function Results({ id, user }: { id: string; user: User }) {
       {error && <Notice>{error}</Notice>}
       {viewMessage && <p role="status">{viewMessage}</p>}
       <CorpusSummary run={run} />
+      {Object.entries(data.layer3_abstentions || {}).map(([part, summary]: [string, any]) => (
+        <p key={part} className="chart-caption">Abstenções da Camada 3 no recorte{run.analysis_type === "contrast" ? " " + part.toUpperCase() : ""}: {formatNumber(summary.count)} de {formatNumber(summary.documents)} documentos.</p>
+      ))}
+      {data.vocabulary_diagnostics?.empty_units > 0 && <Notice>{formatNumber(data.vocabulary_diagnostics.empty_units)} unidades sem termos após a preparação foram excluídas da estimação.</Notice>}
+      {data.vocabulary_diagnostics?.short_units > 0 && <Notice>{formatNumber(data.vocabulary_diagnostics.short_units)} unidades têm menos de 10 termos após a preparação. Interprete suas posições com cautela.</Notice>}
       <div className="stats-grid result-stats">
         <div className="stat-card">
           <span>Status</span>
@@ -622,9 +627,9 @@ export function Results({ id, user }: { id: string; user: User }) {
                 <section key={String(title)}>
                   <h3>{String(title)}</h3>
                   <dl>
-                    {Object.entries(values || {}).map(([key, value]) => (
+                    {(title==="Parâmetros" ? reviewParameters(values,run.analysis_type) : Object.entries(values || {})).map(([key, value]) => (
                       <div key={key}>
-                        <dt>{fieldLabel(key)}</dt><dd>{key==="stopwords"?<details><summary>{Array.isArray(value)?value.length:0} palavras ignoradas</summary>{readable(value)}</details>:readable(value)}</dd>
+                        <dt>{fieldLabel(key)}</dt><dd>{key==="stopwords"?<details><summary>{Array.isArray(value)?value.length:0} palavras ignoradas</summary>{readable(value)}</details>:parameterValue(key,value)}</dd>
                       </div>
                     ))}
                   </dl>

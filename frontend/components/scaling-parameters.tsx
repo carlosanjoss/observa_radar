@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {post} from '@/lib/api';
 import {Button} from './ui/button';
 import {Field,Notice} from './shared';
+import {displayDate} from './wizard-fields';
 import {researchLabel} from '@/lib/research-labels';
 
 export function ScalingParameters({dataset,filters,method,params,metadata,sourceAnalysis,onChange}:{dataset:string;filters:any;method:string;params:any;metadata?:any;sourceAnalysis?:string;onChange:(value:any)=>void}){
@@ -11,7 +12,7 @@ export function ScalingParameters({dataset,filters,method,params,metadata,source
   const [group,setGroup]=useState({platform:'',layer2:'',start_date:'',end_date:'',keyword:''});
   const [groupPosition,setGroupPosition]=useState('');
   const unit=params.unit||'document';
-  const [groupCounts,setGroupCounts]=useState<Record<string,{count:number;overlap:number}>>({});
+  const [groupCounts,setGroupCounts]=useState<Record<string,{count:number;overlap:number;short_texts:number}>>({});
   const [groupError,setGroupError]=useState("");
   const [selectedUnit,setSelectedUnit]=useState<any>(null);
   const [pole,setPole]=useState(0);
@@ -70,7 +71,7 @@ export function ScalingParameters({dataset,filters,method,params,metadata,source
           <Field label="Posição do grupo"><input type="number" step="any" value={groupPosition} onChange={e=>setGroupPosition(e.target.value)}/></Field>
         </div>
         <Button type="button" variant="outline" disabled={(params.reference_groups||[]).length>=20||!Object.values(group).some(Boolean)||!groupPosition.trim()||!Number.isFinite(Number(groupPosition))||!!(group.start_date&&group.end_date&&group.start_date>group.end_date)} onClick={addGroup}>Adicionar grupo</Button>
-        {(params.reference_groups||[]).map((entry:any)=><div className="permission-row" key={entry.id}><span>{[entry.platform&&`Plataforma: ${researchLabel(entry.platform)}`,entry.layer2&&`Categoria: ${researchLabel(entry.layer2)}`,entry.start_date&&`De ${entry.start_date}`,entry.end_date&&`Até ${entry.end_date}`,entry.keyword&&`Palavra: ${entry.keyword}`].filter(Boolean).join(' · ')} · posição {entry.position}{groupCounts[entry.id] ? " · "+groupCounts[entry.id].count.toLocaleString("pt-BR")+" documentos · "+groupCounts[entry.id].overlap.toLocaleString("pt-BR")+" em mais de um grupo" : ""}</span><button type="button" className="text-button" onClick={()=>onChange({...params,reference_groups:(params.reference_groups||[]).filter((item:any)=>item.id!==entry.id)})}>Remover grupo</button></div>)}
+        {(params.reference_groups||[]).map((entry:any)=><div className="permission-row" key={entry.id}><span>{[entry.platform&&`Plataforma: ${researchLabel(entry.platform)}`,entry.layer2&&`Categoria: ${researchLabel(entry.layer2)}`,entry.start_date&&`De ${displayDate(entry.start_date)}`,entry.end_date&&`Até ${displayDate(entry.end_date)}`,entry.keyword&&`Palavra: ${entry.keyword}`].filter(Boolean).join(' · ')} · posição {entry.position}{groupCounts[entry.id] ? " · "+groupCounts[entry.id].count.toLocaleString("pt-BR")+" documentos · "+groupCounts[entry.id].overlap.toLocaleString("pt-BR")+" em mais de um grupo"+(groupCounts[entry.id].short_texts? " · "+groupCounts[entry.id].short_texts.toLocaleString("pt-BR")+" com menos de 80 caracteres":"") : ""}</span><button type="button" className="text-button" onClick={()=>onChange({...params,reference_groups:(params.reference_groups||[]).filter((item:any)=>item.id!==entry.id)})}>Remover grupo</button></div>)}
         {(params.reference_groups||[]).length>0&&<small>{groupError || "As contagens consideram o recorte selecionado."} Grupos vazios ou sobrepostos com posições diferentes interrompem o cálculo.</small>}
       </div>
       {(Object.keys(references).length+(params.reference_groups||[]).length)>0&&(Object.keys(references).length+(params.reference_groups||[]).length)<3&&<Notice>Poucas referências podem deixar o posicionamento instável. Revise a cobertura dos polos antes de interpretar o resultado.</Notice>}

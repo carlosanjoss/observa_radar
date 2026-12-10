@@ -212,6 +212,62 @@ test('acessibilidade WCAG AA em resultados e exportação',async({page})=>{
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
 
+test("preferência salva para dimensão filtrada abre a primeira dimensão livre", async ({page}) => {
+  await setup(page, {...data, cross_dimensions: ["layer2", "platform"]});
+  await page.route("**/api/workspace/state/view*", route =>
+    route.fulfill({json: {value: {dimension: "platform", limit: 20}}}));
+  await page.reload();
+  const tabs = page.getByLabel("Dimensão da distribuição");
+  await expect(tabs.getByRole("button", {name: "Tipos de preconceito"})).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Itens por gráfico")).toHaveValue("20");
+  await tabs.getByRole("button", {name: "Plataforma"}).click();
+  await expect(tabs.getByRole("button", {name: "Plataforma"})).toHaveAttribute("aria-pressed", "true");
+});
+
+test("tópicos com nomes iguais abrem os textos do ID clicado na tabela e no gráfico", async ({page}) => {
+  const topics = [
+    {id: 0, count: 2, proportion: 2/3, terms: [{term: "um", weight: 0.8}]},
+    {id: 1, count: 1, proportion: 1/3, terms: [{term: "dois", weight: 0.7}]},
+  ];
+  await setup(page, {analysis_type: "lda", total: 3, topics}, "lda");
+  await page.route("**/api/analyses/visual-run", route => route.fulfill({json: {
+    ...run, analysis_type: "lda", validations: topics.map(t => ({
+      topic_id: String(t.id), human_label: "Tema igual", created_at: run.created_at,
+    })),
+  }}));
+  await page.route("**/api/analyses/visual-run/topics/*/documents?*", route => {
+    const topic = new URL(route.request().url()).pathname.split("/").at(-2);
+    return route.fulfill({json: {items: [{id: "d" + topic, text: "Texto do tópico " + topic}], total: 1}});
+  });
+  for (const selection of ["tabela", "gráfico"]) {
+    await page.reload();
+    const card = page.locator('[data-chart-id="topics"]');
+    if (selection === "tabela") {
+      await card.locator("summary").click();
+      await card.getByRole("button", {name: "Ver textos de Tema igual"}).nth(1).click();
+    } else {
+      await card.locator(".recharts-bar-rectangle path").nth(1).click();
+    }
+    await expect(page.getByText("Texto do tópico 1", {exact: true})).toBeVisible();
+  }
+});
+
+test("termo único extenso tem legenda no singular e rótulo legível no celular", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const term = "expressão muito extensa com várias palavras de exemplo";
+  await setup(page, {analysis_type: "lexical", terms: [{term, frequency: 1}]}, "lexical");
+  const card = page.locator('[data-chart-id="term-frequency"]');
+  await expect(card.getByText("1 termo por frequência", {exact: true})).toBeVisible();
+  const tick = card.locator("svg text[aria-label]", {has: page.locator("title")});
+  await expect(tick).toHaveAttribute("aria-label", term);
+  expect(await tick.locator("tspan").count()).toBeGreaterThan(1);
+  expect(await tick.evaluate(text => {
+    const label = text.getBoundingClientRect();
+    const svg = text.closest("svg")!.getBoundingClientRect();
+    return label.left >= svg.left - 1 && label.right <= svg.right + 1;
+  })).toBe(true);
+});
+
 test('projeto e anotações têm formulário acessível e persistência explícita',async({page})=>{
   await setup(page);
   const notes:any[]=[];const projects:any[]=[];

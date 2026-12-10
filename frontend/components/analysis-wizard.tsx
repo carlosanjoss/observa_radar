@@ -62,7 +62,7 @@ import ResultCharts from "./result-charts";
 import ResetPassword from "./reset-password";
 import { ScalingParameters } from "./scaling-parameters";
 import { methodNames, dimensionNames } from "@/lib/result-export";
-import { fieldLabel, readable } from "./corpus-summary";
+import { fieldLabel, parameterValue, reviewParameters } from "./corpus-summary";
 import {loadAccountState,saveAccountState} from '@/lib/account-state';
 import {
   User,
@@ -236,9 +236,16 @@ export function Wizard({ userId }: { userId: string }) {
     ? "Quantos documentos há por " + crossDimensions.map(key=>dimensionNames[key]).join(" e ") + "?"
     : "Quantos documentos há no recorte?";
   const methodFamily = method==="bertopic" ? "lda" : method==="wordfish" ? "wordscores" : method;
-  const effectiveParams = method === "descriptive" ? { ...params, cross_dimensions: crossDimensions } : method==="dictionary" ? {...params, dimension: dimensionOptions.includes(params.dimension) ? params.dimension : ""} : params;
+  const dictionaryEntries = (params.dictionaries || [{name:params.dictionary_name,terms:params.terms}]).map((d:any,i:number)=>({name:d.name?.trim() || "Dicionário "+(i+1),terms:d.terms||[]}));
+  const validDictionary = dictionaryEntries.every((d:any)=>d.terms.length && d.name.length<=150) && new Set(dictionaryEntries.map((d:any)=>d.name.toLocaleLowerCase("pt-BR"))).size===dictionaryEntries.length;
+  const selectedDataset = datasets.find(d=>d.id===dataset);
+  const knownModelClassifications = selectedDataset?.source_schema==="public" && ["analise_bert_fonte","periodo_eleicoes_1_turno_bert"].includes(selectedDataset?.source_table);
+  const effectiveParams = method === "descriptive" ? { ...params, cross_dimensions: crossDimensions } : method==="dictionary" ? {...params, dictionaries:dictionaryEntries, dimension: dimensionOptions.includes(params.dimension) ? params.dimension : ""} : params;
   const analysisName = methodNames[method] || methods.find(m=>m.id===method)?.name || method;
   const parameterHelp:Record<string,string>={
+    'Exemplos na apresentação inicial':'Define quantos trechos aparecem primeiro. Todas as ocorrências são contadas; as demais ficam disponíveis na tabela.',
+    'Agrupar formas da mesma palavra':'Define como formas flexionadas entram no vocabulário usado para descrever os tópicos.',
+    'Agrupar por dimensão':'Divide os resultados por um campo disponível no recorte.',
     'Adicionar palavras':'Cole palavras separadas por espaço, vírgula, ponto e vírgula ou linha e confirme em Adicionar.',
     'Termos do dicionário':'Cada termo ou expressão será contado no recorte e nos grupos escolhidos.',
     'Nome da análise':'Identifica a análise na lista e nos arquivos exportados.',
@@ -867,7 +874,7 @@ export function Wizard({ userId }: { userId: string }) {
                       }
                     />
                   </Field>
-                  <Field label="Máximo de exemplos">
+                  <Field label="Exemplos na apresentação inicial">
                     <input
                       type="number"
                       min="5"
@@ -880,6 +887,7 @@ export function Wizard({ userId }: { userId: string }) {
                         })
                       }
                     />
+                    <small>O total considera todas as ocorrências. Este número controla apenas os exemplos mostrados inicialmente.</small>
                   </Field>
                 </>
               )}
@@ -1031,7 +1039,7 @@ export function Wizard({ userId }: { userId: string }) {
                         </strong>{" "}
                         {Array.isArray(value)
                           ? value.map(researchLabel).join(", ")
-                          : typeof value === "boolean"
+                          : key === "layer1" ? parameterValue(key,value) : typeof value === "boolean"
                             ? value
                               ? "Sim"
                               : "Não"
@@ -1046,12 +1054,12 @@ export function Wizard({ userId }: { userId: string }) {
               <dt>Parâmetros</dt>
               <dd>
                 <dl className="parameter-summary">
-                  {Object.entries(effectiveParams)
+                  {reviewParameters(effectiveParams,method)
                     .filter(([k]) => k !== "stopwords")
                     .map(([k, v]) => (
                       <div key={k}>
                         <dt>{fieldLabel(k)}</dt>
-                        <dd>{readable(v)}</dd>
+                        <dd>{parameterValue(k,v)}</dd>
                       </div>
                     ))}
                 </dl>
@@ -1079,7 +1087,13 @@ export function Wizard({ userId }: { userId: string }) {
                 Editar parâmetros
               </Button>
             </div>
-            {meta?.fields?.some((field:string)=>field.startsWith("layer")) && <p>{datasets.find(d=>d.id===dataset)?.adapter_config?.source_kind==="csv" ? "As categorias correspondem às colunas selecionadas no CSV." : "As categorias vêm de classificação automática. Taxa de erro validada para este recorte: indisponível."}</p>}
+            {meta?.fields?.some((field:string)=>field.startsWith("layer")) && <p>
+              {knownModelClassifications
+                ? "As categorias são atribuições automáticas do modelo. Não há taxa de erro validada registrada para este recorte."
+                : selectedDataset?.adapter_config?.source_kind==="csv"
+                  ? "As categorias correspondem às colunas selecionadas no CSV."
+                  : "As categorias correspondem aos campos de classificação desta base."}
+            </p>}
           </>
         )}
         <div className="wizard-actions">
@@ -1112,7 +1126,7 @@ export function Wizard({ userId }: { userId: string }) {
             disabled={
               busy || !preview || previewBusy ||
               (step === 0 && (showCsv || !(preview?.total ?? preview?.count))) ||
-              (step >= 2 && (!scalingValid || (method==="concordance" && !params.target_term?.trim()) || (method==="dictionary" && !(params.dictionaries || [{terms:params.terms}]).every((d:any)=>d.terms?.length)))) ||
+              (step >= 2 && (!scalingValid || (method==="concordance" && !params.target_term?.trim()) || (method==="dictionary" && !validDictionary))) ||
               (step === 1 && !available(method))
             }
             onClick={() => (step < 3 ? setStep(step + 1) : execute())}
