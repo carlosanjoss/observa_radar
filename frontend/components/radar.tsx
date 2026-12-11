@@ -4,6 +4,7 @@ import {
   useState,
   useCallback,
   useId,
+  useRef,
   cloneElement,
   isValidElement,
   type FormEvent,
@@ -91,12 +92,12 @@ export default function Radar() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   useEffect(() => setNavOpen(false), [path]);
   useEffect(() => {
     if (!navOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const before = document.activeElement as HTMLElement | null;
     document.querySelector<HTMLButtonElement>(".mobile-nav-close")?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") setNavOpen(false);
@@ -126,7 +127,7 @@ export default function Radar() {
       document.body.style.overflow = previous;
       window.removeEventListener("keydown", key);
       window.removeEventListener("resize", resize);
-      before?.focus();
+      menuTrigger.current?.focus();
     };
   }, [navOpen]);
   useEffect(() => {
@@ -149,6 +150,7 @@ export default function Radar() {
   if (!user)
     return (
       <Login
+        path={path}
         initialError={error}
         onLogin={(u) => {
           setUser(u);
@@ -178,13 +180,14 @@ export default function Radar() {
       ];
   return (
     <div className={"app design-refresh " + (navOpen ? "navigation-open" : "")}>
-      <a href="#main-content" className="skip-link">
+      <a href="#main-content" className="skip-link" inert={navOpen}>
         Ir para o conteúdo
       </a>
       {navOpen && (
         <button
           className="nav-backdrop"
-          aria-label="Fechar navegação"
+          tabIndex={-1}
+          aria-hidden="true"
           onClick={() => setNavOpen(false)}
         />
       )}
@@ -202,7 +205,7 @@ export default function Radar() {
         >
           <X size={20} />
         </button>
-        <Link href="/dashboard">
+        <Link href="/dashboard" aria-label="Radar de Ódio Online · Início">
           <Logo />
         </Link>
         <span className="brand-subtitle">Pesquisa & análise de discurso</span>
@@ -253,9 +256,10 @@ export default function Radar() {
           <small>RADAR · PLATAFORMA ANALÍTICA</small>
         </div>
       </aside>
-      <div className="workspace">
+      <div className="workspace" inert={navOpen}>
         <header className="topbar">
           <button
+            ref={menuTrigger}
             className="mobile-nav-toggle icon-button"
             aria-label={navOpen ? "Fechar menu" : "Abrir menu"}
             aria-expanded={navOpen}
@@ -294,9 +298,9 @@ export default function Radar() {
           </Link>
           <ViewPreferences key={user.id} userId={user.id} />
         </header>
-        <main id="main-content" tabIndex={-1} inert={navOpen}>
+        <main id="main-content" data-route={path} tabIndex={-1}>
           {admin && user.role !== "ADMIN" ? (
-            <Notice>Acesso restrito a administradores.</Notice>
+            <Heading title="Acesso restrito a administradores" text="Use a navegação para voltar ao espaço de pesquisa." />
           ) : path === "/analyses/new" ? (
             <Wizard key={user.id} userId={user.id} />
           ) : path === "/compare" ? (
@@ -328,8 +332,7 @@ export default function Radar() {
           )}
         </main>
         <footer>
-          <span>Radar · Análise de dados sobre discurso online</span>
-          <span>Da evidência à interpretação.</span>
+          <span>Radar de Ódio Online · Plataforma de pesquisa</span>
         </footer>
       </div>
     </div>

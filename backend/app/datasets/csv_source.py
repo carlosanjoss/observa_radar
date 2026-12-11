@@ -16,7 +16,7 @@ CSV_SCHEMA = "radar_app"
 CSV_TIMEZONE = ZoneInfo("America/Sao_Paulo")
 CSV_FIELDS = (
     "text", "created_at", "platform", "author", "collection",
-    "layer1", "layer2", "layer3", "layer4", "source_id", "target_id",
+    "layer1", "human_layer1", "model_version", "layer2", "layer3", "layer4", "source_id", "target_id",
 )
 
 
@@ -75,6 +75,11 @@ def import_csv(db, user, filename, mapping, headers, reader):
         raise ValueError("O mapeamento contém colunas que não estão no arquivo.")
     if ("source_id" in mapping) != ("target_id" in mapping):
         raise ValueError("Para a rede de interação, selecione as colunas de origem e destino.")
+
+    evaluation_fields = {"layer1", "human_layer1", "model_version"}
+    if "human_layer1" in mapping and (not evaluation_fields <= mapping.keys()
+                                     or len({mapping[key] for key in evaluation_fields}) != 3):
+        raise ValueError("Para avaliar a classificação, mapeie colunas distintas para predição, rótulo humano e versão do modelo.")
 
     dataset_id = str(uuid4())
     table = Table(

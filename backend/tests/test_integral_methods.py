@@ -114,3 +114,57 @@ def test_legacy_reference_metadata_does_not_reveal_author_names(client):
         response = web.get(url)
         assert response.status_code == 200
         assert 'raw-author' not in response.text
+
+def test_binary_evaluation_keeps_versions_and_excludes_unpaired_documents():
+    from app.analyses.evaluation import BinaryEvaluation
+    evaluator = BinaryEvaluation()
+    assert evaluator.result() is None
+    for row in (
+        {'layer1': 'hate', 'human_layer1': 'não ódio', 'model_version': 'v1'},
+        {'layer1': True, 'human_layer1': 'ódio', 'model_version': 'v1'},
+        {'layer1': False, 'human_layer1': 'not_hate', 'model_version': 'v2'},
+        {'layer1': 'ABSTAIN', 'human_layer1': 'ódio', 'model_version': 'v2'},
+        {'layer1': 'hate', 'human_layer1': 'ódio'},
+    ):
+        evaluator.add(row)
+    result = evaluator.result()
+    assert result['documents'] == 5 and result['excluded'] == 2
+    assert [(x['model_version'], x['paired'], x['error_rate']) for x in result['versions']] == [
+        ('v1', 2, 0.5), ('v2', 1, 0),
+    ]
+
+
+def test_public_text_masks_handles_without_mutating_the_corpus():
+    from app.analyses.units import public_document, public_occurrence
+    row = {'id': '1', 'text': 'Olá @perfil-teste e https://instagram.com/outra', 'author': 'original'}
+    assert public_document(row) == {'id': '1', 'text': 'Olá [perfil oculto] e [perfil oculto]'}
+    assert row['text'].startswith('Olá @perfil-teste')
+    token = public_occurrence({'left':'Olá @','term':'perfil','right':'aqui','author':'original'})
+    assert token == {'left':'Olá ','term':'[perfil oculto]','right':'aqui'}
+
+
+def test_wordfish_vocabulary_has_deterministic_size_and_keeps_rare_unit():
+    from app.analyses.scaling import reduce_wordfish_vocabulary
+    groups = {'a':['comum','frequente','abacaxi'], 'b':['comum','frequente','banana'],
+              'c':['comum','frequente'], 'd':['exclusivo']}
+    assert reduce_wordfish_vocabulary(groups,3) == {'comum','frequente','exclusivo'}
+
+def test_evaluation_csv_requires_distinct_prediction_reference_and_version_columns():
+    from app.datasets.csv_source import import_csv
+
+    for mapping in (
+        {'human_layer1': 0},
+        {'human_layer1': 0, 'layer1': 0, 'model_version': 1},
+    ):
+        with pytest.raises(ValueError, match='colunas distintas'):
+            import_csv(None, None, 'controle.csv', mapping, ['a','b','c'], iter(()))
+
+def test_sparse_wordfish_requires_configured_runtime(monkeypatch):
+    from app.analyses import scaling
+    from app.core.config import settings
+
+    monkeypatch.setattr(scaling.shutil, 'which', lambda _: '/fixture/Rscript')
+    monkeypatch.setattr(settings, 'wordfish_sparse_r_library', '')
+    rows = [{'id': str(i), 'text': 'saúde pública'} for i in range(3)]
+    with pytest.raises(ValueError, match='esparso não está instalado'):
+        scaling.run(rows, 'wordfish', {'wordfish_solver': 'sparse'})

@@ -1,10 +1,32 @@
 from fastapi import APIRouter
 from app.api.common import *
 from datetime import date
+import hashlib
+from sqlalchemy.exc import IntegrityError
 from app.analyses.search import search_analyses
 from app.analyses.quality import result_quality
 
 router = APIRouter()
+
+
+def enqueue_analysis(db, analysis):
+    from sqlalchemy import update
+    from app.jobs.tasks import execute_analysis
+
+    try:
+        task = execute_analysis.delay(analysis.id)
+    except Exception:
+        changes = {
+            'status': 'failed', 'completed_at': now(),
+            'error': 'Fila de processamento indisponível. Reconfigure a análise após restabelecer o serviço.',
+        }
+    else:
+        changes = {'task_id': task.id}
+    db.execute(update(AnalysisRun).where(
+        AnalysisRun.id == analysis.id, AnalysisRun.status == 'queued',
+    ).values(**changes))
+    db.commit()
+    db.refresh(analysis)
 
 def presented_result(analysis:AnalysisRun):
     result=dict(analysis.result or {})
@@ -17,6 +39,9 @@ def presented_result(analysis:AnalysisRun):
     if analysis.analysis_type in {'wordfish','wordscores'}:
         from app.analyses.units import public_result
         result = public_result(result)
+    if analysis.analysis_type == 'concordance' and 'examples' in result:
+        from app.analyses.units import public_occurrence
+        result['examples'] = [public_occurrence(row) for row in result['examples']]
     if analysis.analysis_type=='descriptive':
         result['counts']={key:value for key,value in result.get('counts',{}).items() if key!='author'}
         if 'author' in result.get('cross_dimensions',[]):
@@ -94,7 +119,19 @@ def create_analysis(payload: NewAnalysis,user: User=Depends(current_user),db: Se
     if not count: raise HTTPException(422,'O recorte não contém documentos.')
     limit=settings.max_descriptive_documents if payload.analysis_type=='descriptive' else settings.max_corpus_documents
     if limit>0 and count>limit: raise HTTPException(422,f'Refine o recorte para até {limit} documentos neste método.')
-    if payload.analysis_type=='network' and not adapter.supports_network: raise HTTPException(422,'Relações sociais indisponíveis neste dataset.')
+    if payload.analysis_type=='network':
+        if not adapter.supports_network:
+            raise HTTPException(422,'Relações sociais indisponíveis neste dataset.')
+        if source_analysis and dataset.adapter_config.get('network', {}).get('resolver') == 'source_hierarchy':
+            from app.analyses.snapshots import batches
+            with_batches = batches(db, snapshot_id(db, source_analysis))
+            try:
+                first_batch = next(with_batches, [])
+            finally:
+                with_batches.close()
+            if not first_batch or 'network_exclusion' not in first_batch[0]:
+                raise HTTPException(409,'Este corpus foi preservado antes do registro de vínculos. Inicie uma nova análise com o mesmo recorte para preservar a rede.')
+
     if payload.analysis_type not in {'descriptive','network'} and 'text' not in adapter.columns: raise HTTPException(422,'Texto indisponível neste dataset.')
     parameters=dict(payload.parameters)
     if payload.analysis_type in {'wordscores','wordfish'}:
@@ -135,23 +172,34 @@ def create_analysis(payload: NewAnalysis,user: User=Depends(current_user),db: Se
         parameters.setdefault('embedding_model',settings.bertopic_embedding_model)
         parameters.setdefault('embedding_revision',settings.bertopic_embedding_revision)
         if not parameters['embedding_model'] or not parameters['embedding_revision']: raise HTTPException(422,'Modelo e revisão dos embeddings não configurados.')
-    analysis=AnalysisRun(user_id=user.id,dataset_id=dataset.id,source_analysis_id=payload.source_analysis_id,name=payload.name,analysis_type=payload.analysis_type,filters=filters,parameters=parameters,document_count=count)
+    submission_key = hashlib.sha256(json.dumps(
+        [dataset.id, payload.source_analysis_id, payload.name, payload.analysis_type, filters, parameters],
+        sort_keys=True, ensure_ascii=False, separators=(',', ':'),
+    ).encode()).hexdigest()
+    siblings = select(AnalysisRun).where(AnalysisRun.user_id == user.id,
+                                         AnalysisRun.submission_key == submission_key)
+    existing = db.scalar(siblings.where(AnalysisRun.status.in_(['queued', 'running'])))
+    if existing:
+        return obj(existing)
+
+    analysis = AnalysisRun(user_id=user.id, dataset_id=dataset.id, source_analysis_id=payload.source_analysis_id,
+                           name=payload.name, analysis_type=payload.analysis_type, filters=filters,
+                           parameters=parameters, document_count=count, submission_key=submission_key)
     db.add(analysis)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(siblings.order_by(AnalysisRun.created_at.desc()).limit(1))
+        if existing:
+            return obj(existing)
+        raise
     if source_analysis:
         from app.models.entities import RunLifecycle
-        db.flush();db.add(RunLifecycle(analysis_id=analysis.id,snapshot_id=snapshot_id(db,source_analysis)))
-    db.commit(); db.refresh(analysis)
+        db.add(RunLifecycle(analysis_id=analysis.id,snapshot_id=snapshot_id(db,source_analysis)))
     audit(db,user,'analysis_created',analysis.id,{'dataset_id':dataset.id,'method':payload.analysis_type,'count':count,'source_analysis_id':payload.source_analysis_id})
 
-    try:
-        from app.jobs.tasks import execute_analysis
-        task=execute_analysis.delay(analysis.id)
-        analysis.task_id=task.id
-        db.commit()
-    except Exception:
-        analysis.status='failed'
-        analysis.error='Fila de processamento indisponível. Reconfigure a análise após restabelecer o serviço.'
-        db.commit()
+    enqueue_analysis(db, analysis)
     return obj(analysis)
 
 
@@ -162,7 +210,9 @@ def analysis_detail(analysis_id: str,user: User=Depends(current_user),db: Sessio
     data={k:v for k,v in obj(analysis).items() if k!='result'}
     start = analysis.started_at or analysis.created_at
     data['duration']=(analysis.completed_at-start).total_seconds() if analysis.completed_at and start else None
-    adapter_config = dataset_access(db,user,analysis.dataset_id).adapter_config
+    current_adapter = dataset_access(db,user,analysis.dataset_id).adapter_config
+    recorded_adapter = (analysis.result or {}).get('provenance', {}).get('metadata', {}).get('adapter')
+    adapter_config = recorded_adapter or current_adapter
     data['has_probability'] = any('hate_probability' in fields for fields in [adapter_config.get('fields', {}), adapter_config.get('classification_join',{}).get('fields',{}), *[join.get('fields',{}) for join in adapter_config.get('classification_joins', [])]])
     from app.models.entities import RunLifecycle
     from app.analyses.snapshots import snapshot_id
@@ -198,10 +248,7 @@ def reproduce(analysis_id: str,user: User=Depends(current_user),db: Session=Depe
         clone=AnalysisRun(user_id=user.id,dataset_id=source.dataset_id,name=(source.name+' (reprodução)')[:200],analysis_type=source.analysis_type,filters=source.filters,parameters=recorded,document_count=source.document_count)
         db.add(clone);db.flush();db.add(RunLifecycle(analysis_id=clone.id,snapshot_id=preserved));db.commit()
         audit(db,user,'reproduce_snapshot',clone.id,{'snapshot_id':preserved})
-        try:
-            from app.jobs.tasks import execute_analysis
-            task=execute_analysis.delay(clone.id);clone.task_id=task.id;db.commit()
-        except Exception:clone.status='failed';clone.error='Fila indisponível. Tente novamente.';db.commit()
+        enqueue_analysis(db, clone)
         return obj(clone)
     return create_analysis(NewAnalysis(name=(source.name+' (reprodução)')[:200],dataset_id=source.dataset_id,analysis_type=source.analysis_type,filters=source.filters,parameters=recorded),user,db)
 
@@ -253,7 +300,8 @@ def occurrences(analysis_id: str, page: int=Query(1,ge=1), page_size: int=Query(
     if order_field is not None:
         query = query.order_by(order_field.asc().nulls_last())
     query = query.order_by(Occurrence.position).offset((page-1)*page_size).limit(page_size)
-    return {'items': list(db.scalars(query)), 'total':total, 'page':page, 'page_size':page_size}
+    from app.analyses.units import public_occurrence
+    return {'items': [public_occurrence(row) for row in db.scalars(query)], 'total':total, 'page':page, 'page_size':page_size}
 
 
 @router.get('/api/analyses/{analysis_id}/export')
@@ -282,7 +330,7 @@ def results(analysis_id: str,user: User=Depends(current_user),db: Session=Depend
 
 
 @router.get('/api/analyses/{analysis_id}/documents')
-def documents(analysis_id: str,page: int=Query(1,ge=1),page_size: int=Query(20,ge=1,le=100),user: User=Depends(current_user),db: Session=Depends(get_db),dimension: Literal['platform','collection','author','layer1','layer2','keyword','period']|None=None,value: str=Query('',max_length=500),order: Literal['source','score_desc','score_asc','random']='source'):
+def documents(analysis_id: str,page: int=Query(1,ge=1),page_size: int=Query(20,ge=1,le=100),user: User=Depends(current_user),db: Session=Depends(get_db),dimension: Literal['platform','collection','author','layer1','layer2','layer3','layer4','keyword','period']|None=None,value: str=Query('',max_length=500),order: Literal['source','score_desc','score_asc','random']='source'):
     analysis=analysis_access(db,user,analysis_id)
     if dimension and not value:raise HTTPException(422,'Selecione um valor para explorar os textos.')
     if dimension=='period':

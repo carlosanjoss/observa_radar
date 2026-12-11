@@ -1732,7 +1732,7 @@ hr {
   font-size: 9px;
   letter-spacing: 2px;
 }
-.login-copy h1 {
+.login-copy .login-headline {
   font-size: 48px;
   color: white;
   line-height: 1.23;
@@ -1766,7 +1766,7 @@ hr {
   width: 100%;
   margin: auto;
 }
-.login-form h2 {
+.login-form h1 {
   font-size: 29px;
   margin: 20px 0 10px;
   letter-spacing: -1px;
@@ -1917,7 +1917,7 @@ hr {
   .login-story {
     padding: 40px;
   }
-  .login-copy h1 {
+  .login-copy .login-headline {
     font-size: 40px;
   }
   .integrity a {
@@ -1986,7 +1986,7 @@ hr {
     padding: 30px;
     min-height: 100vh;
   }
-  .login-copy h1 {
+  .login-copy .login-headline {
     font-size: 34px;
   }
   .login-copy {
@@ -1995,7 +1995,7 @@ hr {
   .login-form {
     padding: 30px;
   }
-  .login-form h2 {
+  .login-form h1 {
     font-size: 24px;
   }
   .form-grid {
@@ -2055,11 +2055,11 @@ hr {
   .login-copy {
     margin-top: 30px;
   }
-  .login-copy h1 {
+  .login-copy .login-headline {
     font-size: 29px;
     margin: 12px 0;
   }
-  .login-copy h1 br {
+  .login-copy .login-headline br {
     display: none;
   }
   .login-copy p,
@@ -2070,7 +2070,7 @@ hr {
   .login-form {
     padding: 35px 25px;
   }
-  .login-form h2 {
+  .login-form h1 {
     font-size: 26px;
   }
   .login-legal {

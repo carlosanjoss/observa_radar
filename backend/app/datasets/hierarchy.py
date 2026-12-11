@@ -1,6 +1,6 @@
 """Resolve actual source parent records, never confuse content IDs with actor IDs."""
 import json
-from sqlalchemy import Table,MetaData,select,text
+from sqlalchemy import Table, MetaData, select
 
 IDENTITY_FIELDS=['id','platform','author','kind','native_source_id','external_id','parent_external_id','post_external_id','parent_id']
 
@@ -55,17 +55,13 @@ def _load_parents_raw(adapter, parent_ids):
             id_column=column
             break
     if id_column is None:return {}
-    table_name=adapter.table.name
-    schema=adapter.table.schema
-    with adapter.engine.connect() as connection:
+    with adapter.read_connection() as connection:
         for group in chunks(parent_ids):
-            placeholders=','.join(f':p{i}' for i in range(len(group)))
-            params={f'p{i}':v for i,v in enumerate(group)}
-            sql=text(f'SELECT * FROM {schema}.{table_name} WHERE {id_column.name} IN ({placeholders})')
-            for row in connection.execute(sql,params).mappings():
-                row_dict=dict(row)
-                row_dict['id']=str(row[id_column.name])
-                parents[str(row[id_column.name])]=row_dict
+            query = select(adapter.table).where(id_column.in_(group))
+            for row in connection.execute(query).mappings():
+                row_dict = dict(row)
+                row_dict['id'] = str(row[id_column.name])
+                parents[row_dict['id']] = row_dict
     return parents
 
 def resolve_network(adapter,filters,limit,records=None):
@@ -74,8 +70,13 @@ def resolve_network(adapter,filters,limit,records=None):
     parents=_load_parents_raw(adapter, parent_ids)
     native={}
     config=adapter.config['network']
+    cache = getattr(adapter, '_network_identity_tables', {})
+    adapter._network_identity_tables = cache
     for kind,table_name in [('post',config.get('posts_table','posts')),('comment',config.get('comments_table','comments'))]:
-        table=Table(table_name,MetaData(),schema=config.get('schema',adapter.table.schema),autoload_with=adapter.engine)
+        if kind not in cache:
+            with adapter.read_connection() as connection:
+                cache[kind] = Table(table_name, MetaData(), schema=config.get('schema',adapter.table.schema), autoload_with=connection)
+        table = cache[kind]
         required={'id','platform','external_id','author_id'}
         if not required<=set(table.c.keys()):raise ValueError('Dataset sem colunas de identidade nativa suficientes.')
         ids={r['native_source_id'] for r in [*records,*parents.values()] if r.get('kind')==kind and r.get('native_source_id') is not None}

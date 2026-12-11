@@ -26,6 +26,9 @@ export const fieldLabel = (key: string) =>
       stopwords: "Palavras ignoradas",
       references: "Referências",
       direction: "Orientação",
+      wordfish_vocabulary_limit: "Limite de termos do Wordfish",
+      wordfish_solver: "Ajuste do Wordfish",
+      exclude_conflicting_references: "Retirar referências conflitantes da calibração",
       embedding_model: "Modelo de embeddings",
       embedding_revision: "Revisão do modelo",
     } as Record<string, string>

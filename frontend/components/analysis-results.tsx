@@ -2,6 +2,7 @@
 import {
   useEffect,
   useState,
+  useRef,
   useCallback,
   useId,
   cloneElement,
@@ -58,6 +59,7 @@ import ResultCharts from "./result-charts";
 import ResetPassword from "./reset-password";
 import ExportMenu from "./export-menu";
 import DocumentList from "./document-list";
+import { FieldTable } from "./field-table";
 import CorpusSummary, {fieldLabel,readable,parameterValue,reviewParameters} from "./corpus-summary";
 import { ResearchTools } from './projects';
 import TopicReview from './topic-review';
@@ -353,22 +355,37 @@ export function Results({ id, user }: { id: string; user: User }) {
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("Visão geral");
+  const overviewSection = useRef<HTMLElement>(null);
+  const docsHeading = useRef<HTMLHeadingElement>(null);
+  const topicHeading = useRef<HTMLHeadingElement>(null);
+  const pendingFocus = useRef<"documents" | "topic" | "overview" | null>(null);
   const [docs, setDocs] = useState<any[]>([]);
   const [docsPage, setDocsPage] = useState(1);
   const [docsOrder,setDocsOrder]=useState('source');
-  const [docsTotal, setDocsTotal] = useState(0);
+  const [docsTotal, setDocsTotal] = useState<number|null>(null);
+  const [docsAttempt, setDocsAttempt] = useState(0);
+  const [pendingAction, setPendingAction] = useState("");
+  const actionLock = useRef(false);
   const [selection, setSelection] = useState<ExploreSelection | null>(null);
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState("");
   const [topic, setTopic] = useState<any>(null);
   const [topicDocs, setTopicDocs] = useState<any[]>([]);
   const [topicPage, setTopicPage] = useState(1);
-  const [topicTotal, setTopicTotal] = useState(0);
+  const [topicTotal, setTopicTotal] = useState<number | null>(null);
   const [topicLoading, setTopicLoading] = useState(false);
   const [label, setLabel] = useState("");
   const [interpretation, setInterpretation] = useState("");
   const [message, setMessage] = useState("");
   const router = useRouter();
+  useEffect(() => {
+    const target = pendingFocus.current === "documents" ? docsHeading.current :
+      pendingFocus.current === "topic" ? topicHeading.current :
+        pendingFocus.current === "overview" ? overviewSection.current?.querySelector("h2") ?? overviewSection.current : null;
+    if (!target) return;
+    pendingFocus.current = null;
+    target.focus();
+  }, [tab, topic, selection]);
   const refresh = useCallback(
     () =>
       api("/analyses/" + id)
@@ -393,6 +410,7 @@ export function Results({ id, user }: { id: string; user: User }) {
     let active = true;
     setDocsLoading(true);
     setDocsError("");
+    setDocsTotal(null);
     setDocs([]);
     const query = new URLSearchParams({
       page: String(docsPage),
@@ -410,8 +428,9 @@ export function Results({ id, user }: { id: string; user: User }) {
     api("/analyses/" + id + path + "?" + query)
       .then((d) => {
         if (!active) return;
-        setDocs(list(d));
-        setDocsTotal(d.total || 0);
+        if (!Array.isArray(d?.items) || typeof d.total !== "number") throw new Error("Resposta inesperada ao consultar o corpus. Tente novamente.");
+        setDocs(d.items);
+        setDocsTotal(d.total);
       })
       .catch((e) => {
         if (active) setDocsError(e.message);
@@ -422,12 +441,13 @@ export function Results({ id, user }: { id: string; user: User }) {
     return () => {
       active = false;
     };
-  }, [tab, id, docsPage, selection, docsOrder]);
+  }, [tab, id, docsPage, selection, docsOrder, docsAttempt]);
   useEffect(() => {
     if (!topic) return;
     let active = true;
     setTopicLoading(true);
     setTopicDocs([]);
+    setTopicTotal(null);
     api(
       `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/documents?page=${topicPage}&page_size=20&order=score_desc`,
     )
@@ -455,10 +475,12 @@ export function Results({ id, user }: { id: string; user: User }) {
   const topicName=(t:any)=>[...(run.validations||[])].filter(v=>String(v.topic_id)===String(t.id??t.topic_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]?.human_label || ((t.id??t.topic_id)===-1?"Sem tópico":"Tópico "+(Number(t.id??t.topic_id)+1));
   const data = {...stored, analysis_id:id, applied_filters:run.filters, topics:stored.topics?.map((t:any)=>({...t,algorithmic_topic:topicName(t)}))};
   const topics = data.topics || [];
-  async function selectTopic(t: any) {
+  function selectTopic(t: any) {
+    pendingFocus.current = "topic";
     setTopic(t);
     setTopicPage(1);
-    setTopicTotal(0);
+    setTopicLoading(true);
+    setTopicTotal(null);
     setMessage("");
     setLabel("");
     setInterpretation("");
@@ -477,16 +499,21 @@ export function Results({ id, user }: { id: string; user: User }) {
             {date(run.created_at)}
           </p>
         </div>
-        <div className="inline">
+        <div className="results-actions" role="group" aria-label="Ações da análise">
           <Link className="button" href={"/analyses/new?reconfigure="+encodeURIComponent(id)}>Reconfigurar</Link>
           <Button
             variant="outline"
+            disabled={!!pendingAction}
             onClick={async () => {
+              if(actionLock.current) return;
+              actionLock.current=true;setPendingAction("repeat");setError("");
               try {
                 const r = await post("/analyses/" + id + "/reproduce");
                 router.push("/analyses/" + r.id);
               } catch (e: any) {
                 setError(e.message);
+              } finally {
+                actionLock.current=false;setPendingAction("");
               }
             }}
           >
@@ -494,7 +521,13 @@ export function Results({ id, user }: { id: string; user: User }) {
             Repetir configuração original
           </Button>
           {run.status === "completed" && result && (
-            <Button variant="outline" disabled={!viewReady} onClick={async()=>{try{await saveAccountState('view:'+id,view);setViewMessage('Visualização salva na sua conta.');}catch(e:any){setViewMessage(e.message);}}}>Salvar visualização</Button>
+            <Button variant="outline" disabled={!viewReady || !!pendingAction} onClick={async()=>{
+              if(actionLock.current)return;
+              actionLock.current=true;setPendingAction("view");setViewMessage("");
+              try{await saveAccountState('view:'+id,view);setViewMessage('Visualização salva na sua conta.');}
+              catch(e:any){setViewMessage(e.message);}
+              finally{actionLock.current=false;setPendingAction("");}
+            }}>Salvar visualização</Button>
           )}
           {run.status === "completed" && result && (
             <ExportMenu
@@ -510,9 +543,21 @@ export function Results({ id, user }: { id: string; user: User }) {
       {error && <Notice>{error}</Notice>}
       {viewMessage && <p role="status">{viewMessage}</p>}
       <CorpusSummary run={run} />
+      {Object.entries(data.classification_evaluation || {}).map(([part, report]: [string, any]) => (
+        <section key={part} className="method-notes" aria-label="Avaliação da classificação">
+          <h2>Avaliação da Camada 1{run.analysis_type === "contrast" ? " · Recorte " + part.toUpperCase() : ""}</h2>
+          <p>A taxa mede a discordância com os rótulos humanos informados na fonte. Ela se aplica aos pares avaliados.</p>
+          {report.versions.length ? <ul>{report.versions.map((row:any) => (
+            <li key={row.model_version}>Versão {row.model_version} · {new Intl.NumberFormat("pt-BR", {style:"percent", maximumFractionDigits:2}).format(row.error_rate)} · {formatNumber(row.errors)} {row.errors === 1 ? "discordância" : "discordâncias"} em {formatNumber(row.paired)} pares</li>
+          ))}</ul> : <p>Taxa indisponível. Nenhum par válido com versão do modelo.</p>}
+          <p>{formatNumber(report.excluded)} de {formatNumber(report.documents)} documentos ficaram fora do cálculo por falta de rótulos válidos ou versão.</p>
+        </section>
+      ))}
       {Object.entries(data.layer3_abstentions || {}).map(([part, summary]: [string, any]) => (
         <p key={part} className="chart-caption">Abstenções da Camada 3 no recorte{run.analysis_type === "contrast" ? " " + part.toUpperCase() : ""}: {formatNumber(summary.count)} de {formatNumber(summary.documents)} documentos.</p>
       ))}
+      {data.vocabulary_diagnostics?.original_vocabulary_terms != null && <Notice>Wordfish com {formatNumber(data.vocabulary_diagnostics.vocabulary_terms)} de {formatNumber(data.vocabulary_diagnostics.original_vocabulary_terms)} termos. {formatNumber(data.vocabulary_diagnostics.vocabulary_excluded_units)} unidades ficaram sem termos após essa seleção.</Notice>}
+      {data.vocabulary_diagnostics?.conflicting_references > 0 && <Notice>{formatNumber(data.vocabulary_diagnostics.conflicting_references)} referências conflitantes foram retiradas da calibração e continuaram elegíveis para receber posição.</Notice>}
       {data.vocabulary_diagnostics?.empty_units > 0 && <Notice>{formatNumber(data.vocabulary_diagnostics.empty_units)} unidades sem termos após a preparação foram excluídas da estimação.</Notice>}
       {data.vocabulary_diagnostics?.short_units > 0 && <Notice>{formatNumber(data.vocabulary_diagnostics.short_units)} unidades têm menos de 10 termos após a preparação. Interprete suas posições com cautela.</Notice>}
       <div className="stats-grid result-stats">
@@ -610,6 +655,9 @@ export function Results({ id, user }: { id: string; user: User }) {
         ))}
       </div>
       <section
+        ref={tab === "Visão geral" ? overviewSection : undefined}
+        aria-label={tab === "Visão geral" ? "Visão geral da análise" : undefined}
+        tabIndex={tab === "Visão geral" ? -1 : undefined}
         className={
           tab === "Visão geral"
             ? "result-panel result-overview"
@@ -626,16 +674,12 @@ export function Results({ id, user }: { id: string; user: User }) {
               ].map(([title, values]) => (
                 <section key={String(title)}>
                   <h3>{String(title)}</h3>
-                  <dl>
-                    {(title==="Parâmetros" ? reviewParameters(values,run.analysis_type) : Object.entries(values || {})).map(([key, value]) => (
-                      <div key={key}>
-                        <dt>{fieldLabel(key)}</dt><dd>{key==="stopwords"?<details><summary>{Array.isArray(value)?value.length:0} palavras ignoradas</summary>{readable(value)}</details>:parameterValue(key,value)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  {!Object.keys(values || {}).length && (
-                    <p>Sem restrições adicionais.</p>
-                  )}
+                  {Object.keys(values || {}).length ? <FieldTable caption={String(title)} rows={
+                    (title==="Parâmetros" ? reviewParameters(values,run.analysis_type) : Object.entries(values || {}))
+                      .map(([key,value])=>[fieldLabel(key),key==="stopwords" ?
+                        <details><summary>{Array.isArray(value)?value.length:0} palavras ignoradas</summary>{readable(value)}</details> :
+                        parameterValue(key,value)])
+                  }/> : <p>Sem restrições adicionais.</p>}
                 </section>
               ))}
             </div>
@@ -655,25 +699,41 @@ export function Results({ id, user }: { id: string; user: User }) {
               As classificações do pipeline Radar são dados de entrada,
               preservados sem nova inferência.
             </p>
+            <aside className="scientific-note" aria-label="Ressalvas científicas">
+            <h3>Interpretação e limites</h3>
             <p>
               Associações não demonstram causalidade. Temas e posições textuais
               precisam ser interpretados a partir dos textos reais e do contexto
               de coleta.
             </p>
-            <Link href="/documentation">
+            </aside>
+            <Link className="methodology-link" href="/documentation">
               Consultar documentação metodológica →
             </Link>
           </>
         ) : tab === "Textos" ? (
           <>
-            <div className="reading-heading">
-              <h2>Textos do corpus</h2>
-              <span>
-                {docsLoading
-                  ? "Carregando textos…"
-                  : `${formatNumber(docsTotal)} documentos · página ${docsPage}`}
-              </span>
+            <div className="reading-heading corpus-toolbar">
+              <div><h2 ref={docsHeading} tabIndex={-1}>Textos do corpus</h2>
+              <span aria-live="polite">{docsError ? "Contagem indisponível" : docsLoading || docsTotal===null
+                ? "Carregando textos…" : `${formatNumber(docsTotal)} documentos · página ${docsPage}`}</span></div>
+              {run.execution?.snapshot_id && selection?.dimension!=="topic"&&<label className="field">Ordenar textos
+                <select aria-label="Ordenar textos" value={docsOrder} onChange={event=>{setDocsOrder(event.target.value);setDocsPage(1);setDocsTotal(null);}}>
+                  <option value="source">Ordem do corpus</option>
+                  {(run.has_probability ?? !!data.provenance?.adapter?.fields?.hate_probability) && <>
+                    <option value="score_desc">Maior probabilidade de ódio do modelo</option>
+                    <option value="score_asc">Menor probabilidade de ódio do modelo</option>
+                  </>}
+                  <option value="random">Ordem aleatória reproduzível</option>
+                </select>
+              </label>}
+              {!docsLoading && !docsError && (docsTotal ?? 0)>0 &&
+                <Pagination page={docsPage} setPage={setDocsPage} next={docsPage*20 < (docsTotal ?? 0)}/>}
             </div>
+            {(!run.execution?.snapshot_id || !(run.has_probability ?? !!data.provenance?.adapter?.fields?.hate_probability)) &&
+              selection?.dimension!=="topic" && <p className="chart-caption">
+                {!run.execution?.snapshot_id ? "A ordenação adicional requer um corpus preservado." : "A fonte registrada não disponibiliza probabilidade de ódio para ordenação."}
+              </p>}
             {selection && (
               <div className="selection-banner">
                 <div>
@@ -692,13 +752,17 @@ export function Results({ id, user }: { id: string; user: User }) {
                 <Button
                   variant="outline"
                   onClick={() => {
+                    pendingFocus.current = "documents";
                     setSelection(null);
                     setDocsPage(1);
                   }}
                 >
                   Limpar seleção dos textos
                 </Button>
-                <Button variant="outline" onClick={() => setTab("Visão geral")}>
+                <Button variant="outline" onClick={() => {
+                  pendingFocus.current = "overview";
+                  setTab("Visão geral");
+                }}>
                   Voltar ao gráfico
                 </Button>
               </div>
@@ -706,30 +770,24 @@ export function Results({ id, user }: { id: string; user: User }) {
             <p className="chart-caption">
               {data.snapshot ? 'Textos do corpus preservado nesta execução. Mudanças na fonte não alteram esta consulta.' : 'Execução anterior à preservação do corpus: textos consultados na fonte atual; alterações posteriores podem mudar a contagem.'}
             </p>
-            {run.execution?.snapshot_id && selection?.dimension!=="topic"&&<label className="field">Ordenar textos<select aria-label="Ordenar textos" value={docsOrder} onChange={(event)=>{setDocsOrder(event.target.value);setDocsPage(1);}}><option value="source">Ordem do corpus</option>{(run.has_probability ?? !!data.provenance?.adapter?.fields?.hate_probability) && <><option value="score_desc">Maior probabilidade de ódio do modelo</option><option value="score_asc">Menor probabilidade de ódio do modelo</option></>}<option value="random">Ordem aleatória reproduzível</option></select></label>}
             {docs.some((item:any)=>item.hate_probability!=null)&&<p className="chart-caption">A probabilidade vem da coluna hate_probability da classificação BERT. Ela expressa a confiança do modelo para este texto; a taxa de erro exige comparação com rótulos humanos. Registros sem pontuação aparecem ao final.</p>}
             {docsError ? (
-              <Notice>{docsError}</Notice>
+              <div className="inline-error" role="alert"><p>{docsError}</p><Button variant="outline" onClick={()=>setDocsAttempt(n=>n+1)}>Tentar novamente</Button></div>
             ) : docsLoading ? (
               <p role="status">Consultando documentos do recorte…</p>
             ) : (
               <DocumentList rows={docs} />
             )}
-            {!docsLoading && !docsError && (
-              <Pagination
-                page={docsPage}
-                setPage={setDocsPage}
-                next={docsPage * 20 < docsTotal}
-              />
-            )}
+
           </>
         ) : tab === "Tópicos" || tab === "Validação" ? (
           <>
             <TopicReview data={data} onSelect={selectTopic}/>
             {topic ? (
               <>
-                {tab==="Tópicos" && <><span className="eyebrow">RESULTADO DO MODELO</span>
-                <h2>{topicName(topic)}</h2>
+                {tab === "Tópicos" && <span className="eyebrow">RESULTADO DO MODELO</span>}
+                <h2 ref={topicHeading} tabIndex={-1}>{topicName(topic)}</h2>
+                {tab==="Tópicos" && <>
                 <p>
                   {topic.count ?? "—"} documentos ·{" "}
                   {topic.proportion != null
@@ -743,21 +801,19 @@ export function Results({ id, user }: { id: string; user: User }) {
                   <pre>{JSON.stringify(topic, null, 2)}</pre>
                 </details></>}
                 <h3>Textos associados</h3>
-                <p>
-                  {topicTotal} documentos atribuídos a este tópico. Consulte os
-                  exemplos antes de nomeá-lo.
+                <p role="status">
+                  {topicLoading ? "Carregando textos do tópico…" : topicTotal === null ?
+                    "Contagem do tópico indisponível." : `${formatNumber(topicTotal)} documentos atribuídos a este tópico. Consulte os exemplos antes de nomeá-lo.`}
                 </p>
-                {topicLoading ? (
-                  <p>Carregando textos do tópico…</p>
-                ) : (
+                {!topicLoading && topicTotal !== null && (
                   <DocumentList rows={topicDocs} />
                 )}
                 <Pagination
                   page={topicPage}
                   setPage={setTopicPage}
-                  next={!topicLoading && topicPage * 20 < topicTotal}
+                  next={!topicLoading && topicTotal !== null && topicPage * 20 < topicTotal}
                 />
-                {tab==="Validação" && <><h2>{topicName(topic)}</h2><span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
+                {tab==="Validação" && <><span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
                 <h3>Interpretações registradas</h3>
                 {(run.validations || [])
                   .filter(
@@ -829,6 +885,7 @@ export function Results({ id, user }: { id: string; user: User }) {
             onIgnoreTerm={run.analysis_type==="lexical"&&run.execution?.snapshot_id?setIgnoredTerm:undefined}
             initialView={view} onViewChange={setView}
             onExplore={(s) => {
+              pendingFocus.current = "documents";
               setSelection(s);
               setDocsPage(1);
               setTab("Textos");

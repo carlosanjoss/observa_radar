@@ -28,7 +28,7 @@ def search_analyses(db, user, page=1, page_size=20, search='', status='', method
     if end: query = query.where(AnalysisRun.created_at < datetime.combine(end + timedelta(days=1), time.min, timezone.utc))
     total = db.scalar(select(func.count()).select_from(query.subquery())) if include_total else None
     rows = db.scalars(query.order_by(AnalysisRun.created_at.desc(), AnalysisRun.id).offset((page-1)*page_size).limit(page_size))
-    items = [{c.name:getattr(a,c.name) for c in a.__table__.columns if c.name!='result'} for a in rows]
+    items = [{c.name:getattr(a,c.name) for c in a.__table__.columns if c.name not in ('result', 'submission_key')} for a in rows]
     from .units import public_parameters
     for item in items:
         if item['analysis_type'] in ('wordscores','wordfish'):

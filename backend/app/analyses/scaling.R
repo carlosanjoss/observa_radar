@@ -1,7 +1,8 @@
 suppressPackageStartupMessages(library(jsonlite))
+p <- fromJSON(paste(readLines(file('stdin'), warn=FALSE), collapse='\n'), simplifyVector=TRUE)
+if (isTRUE(p$sparse)) .libPaths(c(p$sparse_library, .libPaths()))
 suppressPackageStartupMessages(library(quanteda))
 suppressPackageStartupMessages(library(quanteda.textmodels))
-p <- fromJSON(paste(readLines(file('stdin'), warn=FALSE), collapse='\n'), simplifyVector=TRUE)
 set.seed(p$seed)
 names(p$texts) <- p$units
 x <- dfm(tokens(p$texts, what='fastestword'))
@@ -16,7 +17,17 @@ if (p$method == 'wordscores') {
   positions <- as.numeric(estimates)
 } else {
   direction <- match(p$direction, p$units)
-  fit <- if (length(direction) == 2) textmodel_wordfish(x, dir=direction) else textmodel_wordfish(x)
+  args <- list(x=x)
+  if (length(direction) == 2) args$dir <- direction
+  if (isTRUE(p$sparse)) {
+    if (!"sparse" %in% names(formals(quanteda.textmodels::textmodel_wordfish))) {
+      stop("Wordfish sparse runtime missing sparse solver")
+    }
+    RcppParallel::setThreadOptions(numThreads=1L)
+    args$sparse <- TRUE
+    args$svd_sparse <- FALSE
+  }
+  fit <- do.call(textmodel_wordfish, args)
   positions <- as.numeric(fit$theta)
 }
 out <- list(positions=data.frame(unit=p$units, position=positions), versions=list(R=R.version.string, quanteda=as.character(packageVersion('quanteda')), quanteda.textmodels=as.character(packageVersion('quanteda.textmodels'))))

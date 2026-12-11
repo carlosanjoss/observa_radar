@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, Boolean, DateTime, Integer, JSON, Text, UniqueConstraint, LargeBinary
+from sqlalchemy import String, Boolean, DateTime, Integer, JSON, Text, UniqueConstraint, LargeBinary, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.session import Base
 
@@ -70,12 +70,18 @@ class DatasetPermission(Base):
 
 class AnalysisRun(Base):
     __tablename__ = 'analysis_runs'
-    __table_args__ = {'schema': 'radar_app'}
+    __table_args__ = (
+        Index('uq_active_analysis_submission', 'user_id', 'submission_key', unique=True,
+              postgresql_where=text("status IN ('queued', 'running')"),
+              sqlite_where=text("status IN ('queued', 'running')")),
+        {'schema': 'radar_app'},
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(String(36), index=True)
     dataset_id: Mapped[str] = mapped_column(String(36), index=True)
     source_analysis_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
+    submission_key: Mapped[str | None] = mapped_column(String(64))
     analysis_type: Mapped[str] = mapped_column(String(40))
     filters: Mapped[dict] = mapped_column(JSON, default=dict)
     parameters: Mapped[dict] = mapped_column(JSON, default=dict)

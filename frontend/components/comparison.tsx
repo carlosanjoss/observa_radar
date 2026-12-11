@@ -1,4 +1,5 @@
 "use client";
+import { ScrollableRegion } from "./scrollable-region";
 import ResultIntegrity from './result-integrity';
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -119,7 +120,7 @@ export default function Comparison() {
           <section className="panel comparison-table">
             <h2>O que mudou entre as execuções?</h2>
             <p>Linhas destacadas indicam configurações diferentes.</p>
-            <div className="result-table-scroll">
+            <ScrollableRegion className="result-table-scroll" label="Comparação de recortes">
               <table>
                 <thead>
                   <tr>
@@ -158,7 +159,7 @@ export default function Comparison() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollableRegion>
           </section>
           {!!dimensions.length && (
             <section className="panel comparison-table">
@@ -178,7 +179,7 @@ export default function Comparison() {
                   ))}
                 </select>
               </label>
-              <div className="result-table-scroll">
+              <ScrollableRegion className="result-table-scroll" label="Diferenças de resultados">
                 <table>
                   <thead>
                     <tr>
@@ -201,7 +202,7 @@ export default function Comparison() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </section>
           )}
         </>

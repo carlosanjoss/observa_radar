@@ -13,3 +13,22 @@ def test_wordscores_group_references_survive_isolated_worker():
     result=compute(records,'wordscores',{'stopwords':[],'reference_groups':groups},{},lambda *_:None)
     assert result['references']=={'0':-1,'1':-1,'4':1,'5':1}
     assert [group['document_count'] for group in result['reference_groups']]==[2,2]
+
+def test_wordscores_conflict_rule_keeps_document_for_scoring():
+    records = [
+        {'id':'first','text':'saude escola cuidado','platform':'left'},
+        {'id':'second','text':'economia mercado renda','platform':'right'},
+        {'id':'middle','text':'escola economia mercado','platform':'right'},
+        {'id':'last','text':'saude cuidado renda','platform':'left'},
+    ]
+    params = {
+        'references': {'middle': -1}, 'stopwords': [], 'exclude_conflicting_references': True,
+        'reference_groups': [
+            {'id':'left','platform':'left','position':-1},
+            {'id':'right','platform':'right','position':1},
+        ],
+    }
+    result = compute(records,'wordscores',params,{},lambda *_:None)
+    assert result['vocabulary_diagnostics']['conflicting_references'] == 1
+    assert 'middle' not in result['references']
+    assert 'middle' in {row['unit'] for row in result['positions']}

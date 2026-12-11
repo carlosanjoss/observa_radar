@@ -11,6 +11,8 @@ const fields = [
   ["author", "Autor"],
   ["collection", "Coleta"],
   ["layer1", "Classificação (Camada 1)"],
+  ["human_layer1", "Rótulo humano (Camada 1)"],
+  ["model_version", "Versão do modelo"],
   ["layer2", "Categoria (Camada 2)"],
   ["layer3", "Camada 3"],
   ["layer4", "Camada 4"],

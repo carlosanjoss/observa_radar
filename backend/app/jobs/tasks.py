@@ -59,23 +59,31 @@ def execute_analysis(self, analysis_id):
             query_limit=limit+1 if limit>0 else None
             if not identifier:
                 checkpoint('Consultando fonte',8)
-                adapter=DatasetAdapter(dataset, anonymize=False) if run.analysis_type=='network' else DatasetAdapter(dataset)
+                adapter = DatasetAdapter(dataset)
+                preserve_links = (dataset.adapter_config.get('network', {}).get('resolver') == 'source_hierarchy'
+                                  and adapter.supports_network)
+                anonymize = adapter.anonymize and run.analysis_type != 'network'
+                if preserve_links or run.analysis_type == 'network':
+                    adapter.anonymize = False
                 with adapter.engine.connect().execution_options(isolation_level='REPEATABLE READ') as connection:
-                    adapter.connection=connection
+                    adapter.connection = connection
+
                     def source_batches(filters):
-                        if run.analysis_type=='network':
-                            from app.datasets.hierarchy import resolve_network
-                            total=0
-                            for batch in adapter.batches(filters,query_limit,settings.corpus_batch_size):
-                                total+=len(batch)
-                                if limit>0 and total>limit:raise ValueError('Corpus acima do limite operacional. Refine o recorte.')
-                                yield resolve_network(adapter,run.filters,None,records=batch) if adapter.config.get('network',{}).get('resolver')=='source_hierarchy' else batch
-                        else:
-                            total=0
-                            for batch in adapter.batches(filters,query_limit,settings.corpus_batch_size):
-                                total+=len(batch)
-                                if limit>0 and total>limit:raise ValueError('Corpus acima do limite operacional. Refine o recorte.')
-                                yield batch
+                        total = 0
+                        for batch in adapter.batches(filters, query_limit, settings.corpus_batch_size):
+                            total += len(batch)
+                            if limit > 0 and total > limit:
+                                raise ValueError('Corpus acima do limite operacional. Refine o recorte.')
+                            if preserve_links:
+                                from app.datasets.hierarchy import resolve_network
+                                batch = resolve_network(adapter, filters, None, records=batch)
+                                if anonymize:
+                                    adapter.anonymize = True
+                                    try:
+                                        batch = [adapter._anonymize_row(row) for row in batch]
+                                    finally:
+                                        adapter.anonymize = False
+                            yield batch
                     snapshot=snapshots.capture(db,run,source_batches(run.filters),checkpoint)
                     if run.analysis_type == 'contrast':
                         second = snapshots.capture(db, SimpleNamespace(id=second_id), source_batches(run.parameters['contrast_filters']), checkpoint)
@@ -84,10 +92,13 @@ def execute_analysis(self, analysis_id):
                     identifier=snapshot.analysis_id
             snapshot=db.get(CorpusSnapshot,identifier)
             metadata={'dataset_id':dataset.id,'schema':dataset.source_schema,'table':dataset.source_table,'adapter':dataset.adapter_config,'filters':run.filters,'user_id':run.user_id,'app_version':settings.app_version,'snapshot_id':identifier}
-            def tracked_batches(snapshot_identifier, summary):
+            from app.analyses.evaluation import BinaryEvaluation
+
+            def tracked_batches(snapshot_identifier, summary, evaluation):
                 for batch in snapshots.batches(db, snapshot_identifier):
                     summary['documents'] += len(batch)
                     for row in batch:
+                        evaluation.add(row)
                         if 'layer3' in row:
                             summary['mapped'] = True
                             labels = row['layer3']
@@ -96,20 +107,21 @@ def execute_analysis(self, analysis_id):
                     yield batch
             abstentions = {'documents': 0, 'mapped': False, 'count': 0}
             second_abstentions = abstentions.copy()
+            evaluation_a, evaluation_b = BinaryEvaluation(), BinaryEvaluation()
             if run.analysis_type=='descriptive':
                 from app.analyses.streaming import describe
                 parameters={'period':'month','cross_dimensions':['platform','layer1'],**run.parameters, 'date_timezone':dataset.adapter_config.get('date_timezone') or 'America/Sao_Paulo'}
-                result=describe(tracked_batches(identifier, abstentions),parameters,checkpoint)
+                result=describe(tracked_batches(identifier, abstentions, evaluation_a),parameters,checkpoint)
                 result['provenance']={'algorithm':'descriptive','parameters':parameters,'document_count':snapshot.document_count,'corpus_sha256':snapshot.sha256,'metadata':metadata,'versions':{'app':settings.app_version,'engine':'streaming-descriptive-v1'}}
             elif run.analysis_type == 'concordance':
                 from app.analyses.occurrences import index_concordance
-                result = index_concordance(db, run, tracked_batches(identifier, abstentions), checkpoint)
+                result = index_concordance(db, run, tracked_batches(identifier, abstentions, evaluation_a), checkpoint)
                 result['provenance'] = {'algorithm':run.analysis_type, 'parameters':run.parameters,
                     'document_count':snapshot.document_count, 'corpus_sha256':snapshot.sha256,
                     'metadata':metadata, 'versions':{'app':settings.app_version, 'engine':'kwic-v2'}}
             else:
                 from app.jobs.isolated import compute
-                records = (row for batch in tracked_batches(identifier, abstentions) for row in batch)
+                records = (row for batch in tracked_batches(identifier, abstentions, evaluation_a) for row in batch)
                 if limit > 0 and snapshot.document_count > limit:
                     raise ValueError('Corpus preservado acima do limite deste método.')
                 contrast_records = None
@@ -119,7 +131,7 @@ def execute_analysis(self, analysis_id):
                         raise ValueError('Corpus do segundo recorte não foi preservado na execução original. Reconfigure a comparação.')
                     metadata['second_snapshot'] = {'id':second_id, 'sha256':second.sha256,
                         'document_count':second.document_count, 'filters':run.parameters['contrast_filters']}
-                    contrast_records = (row for batch in tracked_batches(second_id, second_abstentions) for row in batch)
+                    contrast_records = (row for batch in tracked_batches(second_id, second_abstentions, evaluation_b) for row in batch)
                 result = compute(records, run.analysis_type, run.parameters, metadata, checkpoint, contrast_records=contrast_records)
             if run.analysis_type in ('dictionary','concordance','contrast'):
                 result['coverage'] = {'status':'complete', 'eligible':snapshot.document_count, 'processed':snapshot.document_count}
@@ -136,6 +148,10 @@ def execute_analysis(self, analysis_id):
                 result.setdefault('notes', []).append(
                     f"Abstenções da Camada 3 no recorte B: {second_abstentions['count']:,} de "
                     f"{second_abstentions['documents']:,} documentos.".replace(',', '.'))
+            evaluations = {part: report for part, evaluator in (('a', evaluation_a), ('b', evaluation_b))
+                           if (report := evaluator.result()) is not None}
+            if evaluations:
+                result['classification_evaluation'] = evaluations
             checkpoint('Salvando resultados',95)
             if 'hate_probability' in dataset.adapter_config.get('classification_join',{}).get('fields',{}):
                 result.setdefault('notes',[]).append('A coluna hate_probability fornece a probabilidade de ódio atribuída pelo modelo BERT a cada texto. Ela não é a taxa de erro da classificação; essa taxa exige comparação com rótulos humanos de referência.')

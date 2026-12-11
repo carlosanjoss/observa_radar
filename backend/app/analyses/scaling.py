@@ -43,6 +43,29 @@ def _validate_groups(groups):
             if group.get(field): date.fromisoformat(group[field])
         if group.get('start_date') and group.get('end_date') and group['start_date']>group['end_date']: raise ValueError('Período do grupo inválido.')
 
+def reduce_wordfish_vocabulary(groups, limit):
+    from collections import Counter
+
+    frequency = Counter(term for terms in groups.values() for term in set(terms))
+    ordered = sorted(frequency, key=lambda term: (-frequency[term], term))
+    if len(ordered) <= limit:
+        return set(ordered)
+    if limit < 2:
+        raise ValueError('Wordfish excede a capacidade até com dois termos. Reduza o número de unidades.')
+    vocabulary = set(ordered[: max(1, 3 * limit // 4)])
+    for terms in groups.values():
+        candidates = set(terms)
+        if len(vocabulary) == limit:
+            break
+        if not vocabulary.intersection(candidates):
+            vocabulary.add(min(candidates, key=lambda term: (-frequency[term], term)))
+    for term in ordered:
+        if len(vocabulary) == limit:
+            break
+        vocabulary.add(term)
+    return vocabulary
+
+
 def run(records, method, p):
     executable = shutil.which(os.getenv('RSCRIPT_PATH', 'Rscript'))
     if not executable: raise ValueError('Runtime R/quanteda não disponível para escalonamento.')
@@ -69,12 +92,36 @@ def run(records, method, p):
     excluded = {key for key, terms in groups.items() if not terms}
     for key in excluded:
         del groups[key]
+    sparse = method == 'wordfish' and p.get('wordfish_solver') == 'sparse'
+    sparse_library = None
+    if sparse:
+        from app.core.config import settings
+        sparse_library = settings.wordfish_sparse_r_library
+        if not sparse_library:
+            raise ValueError('Wordfish esparso não está instalado neste ambiente.')
+        if p.get('wordfish_vocabulary_limit') is not None:
+            raise ValueError('Wordfish esparso usa o vocabulário integral. Remova o limite de termos.')
+    removed_by_vocabulary = set()
+    original_vocabulary = None
+    term_limit = p.get('wordfish_vocabulary_limit')
+    if method == 'wordfish' and term_limit is not None:
+        if type(term_limit) is not int or not 2 <= term_limit <= 30_000:
+            raise ValueError('Wordfish exige um limite inteiro entre 2 e 30.000 termos.')
+        original_vocabulary = len({term for terms in groups.values() for term in terms})
+        retained = reduce_wordfish_vocabulary(groups, min(term_limit, 30_000_000 // max(1, len(groups))))
+        for key, terms in groups.items():
+            groups[key] = [term for term in terms if term in retained]
+        removed_by_vocabulary = {key for key, terms in groups.items() if not terms}
+        for key in removed_by_vocabulary:
+            del groups[key]
     if len(groups) < 3:
         raise ValueError('Escalonamento exige pelo menos três unidades com termos após a preparação.')
     from .quality import vocabulary_diagnostics
     diagnostics = vocabulary_diagnostics(groups)
     diagnostics['empty_units'] = len(excluded)
     diagnostics['short_units'] = sum(len(terms) < 10 for terms in groups.values())
+    diagnostics['vocabulary_excluded_units'] = len(removed_by_vocabulary)
+    conflicts = set()
     references = p.get('references', {})
     if method == 'wordscores':
         if not isinstance(references,dict): raise ValueError('Referências inválidas.')
@@ -87,15 +134,20 @@ def run(records, method, p):
             members=group_members[group['id']] - excluded
             if not members: raise ValueError('Grupo de referência sem documentos no recorte preservado.')
             for key in members:
-                if key in references and references[key]!=float(group['position']): raise ValueError('Grupos de referência com posições conflitantes para o mesmo documento.')
-                references[key]=float(group['position'])
+                if key in references and references[key] != float(group['position']):
+                    conflicts.add(key)
+                references.setdefault(key, float(group['position']))
+        if conflicts and p.get('exclude_conflicting_references') is not True:
+            raise ValueError('Grupos de referência com posições conflitantes para o mesmo documento.')
+        for key in conflicts:
+            del references[key]
         if len(references)<2 or len(set(references.values()))<2: raise ValueError('Informe pelo menos duas referências com posições distintas.')
     direction = p.get('direction')
     if method == 'wordfish' and isinstance(direction, list) and excluded.intersection(map(str, direction)):
         raise ValueError('Wordfish tem uma referência sem termos. Troque a referência ou use orientação automática.')
     if method == 'wordfish' and direction and (not isinstance(direction,list) or len(direction)!=2 or direction[0]==direction[1] or any(str(k) not in groups for k in direction)):
         raise ValueError('Selecione dois textos distintos do recorte para orientar a escala, ou deixe a orientação automática.')
-    if method == 'wordfish':
+    if method == 'wordfish' and not sparse:
         cells = len(groups) * diagnostics['vocabulary_terms']
         # quanteda's fit uses dense working matrices in addition to the input.
         if cells > 30_000_000:
@@ -106,14 +158,24 @@ def run(records, method, p):
                 "Refine o recorte ou agrupe por autor para reduzir o número de unidades."
             )
     payload = {'method':method, 'units':list(groups), 'texts':[' '.join(v) for v in groups.values()], 'references':references, 'direction':direction, 'seed':int(p.get('seed',42))}
+    if sparse:
+        payload.update(sparse=True, sparse_library=sparse_library)
     completed = subprocess.run([executable, str(Path(__file__).with_suffix('.R'))], input=json.dumps(payload), text=True, encoding='utf-8', capture_output=True, timeout=1800, check=False)
     if completed.returncode: raise ValueError('quanteda não concluiu o ajuste. Verifique vocabulário, referências e dependências do runtime R.')
     result = json.loads(completed.stdout)
     from .quality import scaling_quality
     quality=scaling_quality(result,groups)
     if quality['status']=='invalid':
-        raise ValueError('Escalonamento não produziu posições finitas para todas as unidades. Revise o vocabulário compartilhado, o recorte e as referências ou orientação; o resultado não pode ser interpretado. '+f"Diagnóstico: {diagnostics['units']} unidades, {diagnostics['vocabulary_terms']} termos e {diagnostics['vocabulary_components']} grupos separados por ausência de termos compartilhados.")
+        issues = ' '.join(quality['issues'])
+        raise ValueError(
+            f"Escalonamento não produziu posições finitas para todas as unidades esperadas. {issues} "
+            f"Diagnóstico: {diagnostics['units']} unidades, {diagnostics['vocabulary_terms']} termos e "
+            f"{diagnostics['vocabulary_components']} componentes de vocabulário. "
+            "Revise o vocabulário, o recorte e a orientação."
+        )
     result['integrity']=quality
+    if method == 'wordfish':
+        result['solver'] = 'quanteda_sparse' if sparse else 'quanteda_dense'
     result['vocabulary_diagnostics']=diagnostics
     result['unit'] = unit
     result['unit_identity'] = p.get('unit_identity','legacy_author')
@@ -121,11 +183,20 @@ def run(records, method, p):
         position['label']=str(position.get('unit')) if unit=='author' else 'ID '+str(position.get('unit'))
     result['references'] = references
     if reference_groups:
-        result['reference_groups']=[{**group,'document_count':len(group_members[group['id']] - excluded), 'excluded_empty_units':len(group_members[group['id']] & excluded)} for group in reference_groups]
+        result['reference_groups']=[{**group,'document_count':len(group_members[group['id']] - excluded), 'excluded_empty_units':len(group_members[group['id']] & excluded),
+                                     'calibration_units':len(group_members[group['id']] - excluded - conflicts)} for group in reference_groups]
     result['direction'] = direction
     result['notes'] = ['Escalas não recebem interpretações políticas automáticas. Wordscores usa previsão não reescalonada; O sinal da escala Wordfish depende da orientação; ele pode ser invertido para a leitura.']
     if excluded:
         result['notes'].append(f'{len(excluded)} unidades sem termos após a preparação foram excluídas da estimação.')
+    if sparse:
+        result['notes'].append('Wordfish esparso de Poisson com vocabulário integral e semente registrada. Validação numérica não mede validade científica.')
+    if conflicts:
+        result['notes'].append(f'{len(conflicts)} unidades com posições conflitantes ficaram fora da calibração e permaneceram elegíveis para receber uma posição.')
+        result['vocabulary_diagnostics']['conflicting_references'] = len(conflicts)
+    if original_vocabulary is not None:
+        result['notes'].append(f"Wordfish com vocabulário reduzido por frequência documental e cobertura: {diagnostics['vocabulary_terms']} de {original_vocabulary} termos; {len(removed_by_vocabulary)} unidades ficaram sem termos retidos.")
+        result['vocabulary_diagnostics']['original_vocabulary_terms'] = original_vocabulary
     if diagnostics['short_units']:
         result['notes'].append(f"{diagnostics['short_units']} unidades com menos de 10 termos foram estimadas. Interprete as posições com cautela.")
     if unit=='author':result['notes'].append('Autores são agrupados pelo nome armazenado. Homônimos podem ser unidos; variantes podem separar uma pessoa. Novas análises também distinguem plataformas.')

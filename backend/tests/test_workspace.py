@@ -114,10 +114,57 @@ def test_worker_replays_snapshot_to_completion(client,monkeypatch):
     from sqlalchemy.orm import sessionmaker
     from app.jobs.tasks import execute_analysis
     web,db=client;run=setup_run(db)
-    snapshots.capture(db,run,[[{'id':'x','text':'fixture','platform':'one'}]],lambda *_:None)
+    snapshots.capture(db,run,[[{'id':'x','text':'fixture','platform':'one','layer1':True,'human_layer1':False,'model_version':'fixture-v1'}]],lambda *_:None)
     run.status='queued';db.commit()
     monkeypatch.setattr('app.jobs.tasks.SessionLocal',sessionmaker(db.get_bind(),expire_on_commit=False))
     assert execute_analysis.run('snap')['status']=='completed'
     db.expire_all();finished=db.get(AnalysisRun,'snap')
     assert finished.result['snapshot']['document_count']==1
     assert finished.result['counts']['platform']=={'one':1}
+    evaluation = finished.result['classification_evaluation']['a']
+    assert evaluation['versions'] == [{'model_version':'fixture-v1','paired':1,'errors':1,'error_rate':1.0}]
+
+def test_network_uses_only_links_preserved_with_the_corpus(client, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+    from app.jobs.tasks import execute_analysis
+
+    _, db = client
+    source = setup_run(db)
+    row = {'id': 'child', 'text': 'Resposta', 'platform': 'qa',
+           'network_exclusion': None, 'source_id': 'actor-a', 'target_id': 'actor-b',
+           'target_document_id': 'outside', 'interaction_type': 'reply'}
+    snapshot = snapshots.capture(db, source, [[row]], lambda *_: None)
+    network = AnalysisRun(id='network-reuse', user_id=source.user_id, dataset_id=source.dataset_id,
+                          name='Rede', analysis_type='network', status='queued')
+    db.add(network)
+    db.add(RunLifecycle(analysis_id=network.id, snapshot_id=snapshot.analysis_id))
+    db.commit()
+    monkeypatch.setattr('app.jobs.tasks.SessionLocal', sessionmaker(db.get_bind(), expire_on_commit=False))
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError('A reprodução consultou a fonte atual')
+    monkeypatch.setattr('app.datasets.adapter.DatasetAdapter', unexpected)
+    assert execute_analysis.run(network.id)['status'] == 'completed'
+    db.refresh(network)
+    assert network.result['snapshot']['id'] == snapshot.analysis_id
+    assert network.result['coverage']['interactions_with_parent_outside_corpus'] == 1
+    assert len(network.result['edges']) == 1
+
+def test_legacy_hierarchy_snapshot_reports_missing_links_before_dispatch(client, monkeypatch):
+    web, db = client
+    run = setup_run(db)
+    dataset = db.get(DatasetRegistry, run.dataset_id)
+    dataset.adapter_config = {'network': {'resolver': 'source_hierarchy'}}
+    snapshots.capture(db, run, [[{'id': '1', 'text': 'Original'}]], lambda *_: None)
+    login(web)
+
+    class Adapter:
+        supports_network = True
+        def __init__(self, *_): pass
+
+    monkeypatch.setattr('app.analyses.routes.DatasetAdapter', Adapter)
+    response = web.post('/api/analyses', json={
+        'name': 'Rede legada', 'dataset_id': run.dataset_id,
+        'source_analysis_id': run.id, 'analysis_type': 'network',
+    })
+    assert response.status_code == 409
+    assert 'antes do registro de vínculos' in response.json()['detail']

@@ -1,4 +1,5 @@
 "use client";
+import { ScrollableRegion } from "./scrollable-region";
 import { useId, useMemo, useState, useEffect } from "react";
 
 function layout(nodes: any[], edges: any[]) {
@@ -246,7 +247,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
         }}
         data-export-svg
         viewBox="0 0 780 540"
-        role="img"
+        role="group"
         aria-label={
           data.directed
             ? "Rede de interações entre autores"
@@ -280,7 +281,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
                   : `M${a.x} ${a.y}L${b.x} ${b.y}`
               }
               fill="none"
-              stroke={focus && selected ? "#6651c8" : "#9aa7c0"}
+              stroke={focus && selected ? "#16695f" : "#9aa7c0"}
               strokeOpacity={selected ? 0.65 : 0.07}
               strokeWidth={Math.min(5, 1 + Math.log1p(e.weight))}
               markerEnd={data.directed ? `url(#${marker})` : undefined}
@@ -307,6 +308,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
               role="button"
               tabIndex={0}
               aria-label={`Destacar ${label}`}
+              aria-pressed={focus === String(n.id)}
               onClick={() => {
                 setFocus(focus === String(n.id) ? "" : String(n.id));
                 setRelationPage(0);
@@ -320,17 +322,18 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
               }}
             >
               <circle
+                className="network-node-halo"
                 cx={p.x}
                 cy={p.y}
                 r={size + 4}
-                fill={focus === String(n.id) ? "#e1d9ff" : "#f0edf9"}
+                fill={focus === String(n.id) ? "#cce4db" : "#ecf3ef"}
               />
               <circle
                 cx={p.x}
                 cy={p.y}
                 r={size}
                 fill={
-                  "#7056d6"
+                  "#22675f"
                 }
                 stroke="#fff"
                 strokeWidth="2"
@@ -385,7 +388,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
             {relations.length} vínculos do tipo selecionado, inclusive fora da
             figura. O peso mínimo visual não filtra esta tabela. {!data.directed && 'Peso conta coocorrências. PMI compara a associação observada com a esperada se os termos fossem independentes.'}
           </p>
-          <div className="result-table-scroll">
+          <ScrollableRegion className="result-table-scroll" label="Relações do nó">
             <table>
               <thead>
                 <tr>
@@ -408,7 +411,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
                   ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableRegion>
           {!relations.length && <p>Nenhum vínculo armazenado para este nó.</p>}
           <div className="table-pager">
             <button
@@ -430,11 +433,11 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
           </div>
         </section>
       )}
-      <p className="chart-caption">
-        {caption}. Rótulos dos seis nós prioritários e do selecionado; passe o
-        mouse ou selecione outro nó para consultar seu nome. Todos os nós e
-        vínculos estão disponíveis em CSV/JSON.
-      </p>
+      <div className="network-notes">
+        <p role="status">{caption}.</p>
+        <p>Rótulos dos seis nós prioritários e do selecionado. Passe o mouse ou selecione outro nó para consultar seu nome.</p>
+        <p>CSV e JSON incluem todos os nós e vínculos da análise.</p>
+      </div>
     </>
   );
 }

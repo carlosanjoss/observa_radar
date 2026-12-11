@@ -291,9 +291,15 @@
   object-fit: contain;
   background: white;
 }
-.export-preview pre {
+.export-preview .export-text-scroll {
   max-height: 200px;
   overflow: auto;
+}
+.export-preview pre {
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+  color: var(--radar-secondary);
   font-size: 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -507,3 +513,15 @@
 .result-table-scroll td,.result-table-scroll th{padding:.55rem .7rem}
 
 .login-form small, .login-form .text-button,.login-form > p a {color:#514474}
+
+.results-heading > div,
+.unit-results li > p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.results-heading {
+  flex-wrap: wrap;
+}
+.results-heading h1 {
+  overflow-wrap: anywhere;
+}

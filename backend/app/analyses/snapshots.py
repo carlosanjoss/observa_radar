@@ -1,5 +1,5 @@
 """Immutable, compressed corpus batches in the application database."""
-import gzip,json,hashlib,sqlite3
+import gzip,json,hashlib,heapq,sqlite3
 from sqlalchemy import select
 from app.models.entities import CorpusSnapshot,CorpusChunk,RunLifecycle
 
@@ -45,37 +45,66 @@ def capture(db,run,source_batches,checkpoint):
 def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='source'):
     identifier=snapshot_id(db,run)
     if not identifier:return None
-    total=0;items=[];wanted=set(map(str,ids)) if ids is not None else None
     from .descriptive import local_day
+    from .units import public_document, public_probability
+
+    wanted = set(map(str, ids)) if ids is not None else None
     timezone = (run.result or {}).get('date_timezone')
-    legacy_period = getattr(run,'analysis_type',None)=='descriptive' and not timezone
-    sortable=order!='source'
-    temporary=sqlite3.connect('') if sortable else None
-    if temporary:temporary.execute('CREATE TABLE rows(score REAL,random_key TEXT,id TEXT,payload TEXT)')
-    try:
-        for batch in batches(db,identifier):
+    legacy_period = getattr(run, 'analysis_type', None) == 'descriptive' and not timezone
+    offset, end = (page - 1) * page_size, page * page_size
+    total = 0
+    seek = value.casefold()
+
+    def eligible():
+        nonlocal total
+        for batch in batches(db, identifier):
             for row in batch:
-                if wanted is not None and str(row.get('id')) not in wanted:continue
-                if dimension=='keyword' and value.casefold() not in str(row.get('text') or '').casefold():continue
-                if dimension=='period':
-                    raw=row.get('created_at') or row.get('date')
-                    day=str(raw or '') if legacy_period else local_day(raw,timezone or 'America/Sao_Paulo')
-                    if not day.startswith(value): continue
-                if dimension and dimension not in ('keyword','period'):
-                    values=row.get(dimension);values=values if isinstance(values,list) else [values]
-                    if value.casefold() not in [str(v).casefold() for v in values]:continue
-                if sortable:
-                    score=row.get('hate_probability')
-                    try:score=float(score) if score is not None else None
-                    except (TypeError,ValueError):score=None
-                    key=hashlib.sha256((identifier+':'+str(row.get('id'))).encode()).hexdigest()
-                    temporary.execute('INSERT INTO rows VALUES(?,?,?,?)',(score,key,str(row.get('id')),json.dumps(row,ensure_ascii=False,default=str)))
-                elif (page-1)*page_size<=total<page*page_size:items.append(row)
-                total+=1
-        if sortable:
-            clause={'score_desc':'score IS NULL, score DESC, id','score_asc':'score IS NULL, score ASC, id','random':'random_key, id'}[order]
-            items=[json.loads(payload) for (payload,) in temporary.execute(f'SELECT payload FROM rows ORDER BY {clause} LIMIT ? OFFSET ?',(page_size,(page-1)*page_size))]
-    finally:
-        if temporary:temporary.close()
-    from .units import public_document
-    return {'total':total,'items':[public_document(r) for r in items],'page':page,'source':'snapshot','snapshot_id':identifier}
+                if wanted is not None and str(row.get('id')) not in wanted:
+                    continue
+                if dimension == 'keyword' and seek not in str(row.get('text') or '').casefold():
+                    continue
+                if dimension == 'period':
+                    raw = row.get('created_at') or row.get('date')
+                    day = str(raw or '') if legacy_period else local_day(raw, timezone or 'America/Sao_Paulo')
+                    if not day.startswith(value):
+                        continue
+                if dimension and dimension not in ('keyword', 'period'):
+                    values = row.get(dimension)
+                    values = values if isinstance(values, list) else [values]
+                    if seek not in [str(v).casefold() for v in values]:
+                        continue
+                total += 1
+                yield total - 1, row
+
+    def sort_key(entry):
+        ordinal, row = entry
+        key = str(row.get('id'))
+        if order == 'random':
+            digest = hashlib.sha256((identifier + ':' + key).encode()).hexdigest()
+            return False, digest, key, ordinal
+        probability = public_probability(row.get('hate_probability'))
+        score = 0 if probability is None else -probability if order == 'score_desc' else probability
+        return probability is None, score, key, ordinal
+
+    if order == 'source':
+        items = [row for index, row in eligible() if offset <= index < end]
+    elif end <= 10_000:
+        # Only keep the rows up to the requested page in memory.
+        items = [row for _, row in heapq.nsmallest(end, eligible(), key=sort_key)[offset:]]
+    else:
+        temporary = sqlite3.connect('')
+        try:
+            temporary.execute('CREATE TABLE rows(missing INTEGER, sort_value, id TEXT, ordinal INTEGER, payload TEXT)')
+            temporary.executemany(
+                'INSERT INTO rows VALUES(?,?,?,?,?)',
+                ((*sort_key(entry), json.dumps(entry[1], ensure_ascii=False)) for entry in eligible()),
+            )
+            items = [json.loads(payload) for (payload,) in temporary.execute(
+                'SELECT payload FROM rows ORDER BY missing, sort_value, id, ordinal LIMIT ? OFFSET ?',
+                (page_size, offset),
+            )]
+        finally:
+            temporary.close()
+
+    return {'total': total, 'items': [public_document(row) for row in items],
+            'page': page, 'source': 'snapshot', 'snapshot_id': identifier}

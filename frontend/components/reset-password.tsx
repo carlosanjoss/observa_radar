@@ -7,7 +7,7 @@ export default function ResetPassword() {
   const [message, setMessage] = useState("");
   const [done, setDone] = useState(false);
   return (
-    <div className="loading-screen">
+    <main className="loading-screen account-recovery" id="main-content" data-route="/reset-password" tabIndex={-1}>
       <section
         className="panel detail-panel"
         style={{ width: 420, maxWidth: "90vw" }}
@@ -51,6 +51,6 @@ export default function ResetPassword() {
           )}
         </form>
       </section>
-    </div>
+    </main>
   );
 }

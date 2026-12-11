@@ -258,7 +258,7 @@ test('Camada 2 pode excluir textos com categorias adicionais',async({page})=>{
 test("área administrativa é negada ao pesquisador", async ({ page }) => {
   await authenticated(page);
   await page.goto("/admin/users");
-  await expect(page.getByRole("status")).toContainText("Acesso restrito");
+  await expect(page.getByRole("heading", { name: "Acesso restrito a administradores" })).toBeVisible();
 });
 test("administrador vê gestão de usuários e formulário", async ({ page }) => {
   await authenticated(page, true);
@@ -323,8 +323,9 @@ test("Wordfish escolhe orientação sem escrever identificadores", async ({
   await page.getByLabel("Método de posicionamento").selectOption("wordfish");
   await expect(page.getByRole("button",{name:"Próximo",exact:true})).toBeEnabled();
   await page.getByRole("button",{name:"Selecionar ID unit-a",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Selecionado ID unit-a",exact:true})).toHaveAttribute("aria-pressed","true");
   await page.getByLabel("Polo a selecionar").selectOption("1");
-  await page.getByRole("button",{name:"Selecionar ID unit-a",exact:true}).click();
+  await expect(page.getByRole("button",{name:"No outro polo ID unit-a",exact:true})).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Próximo", exact: true }),
   ).toBeDisabled();
@@ -377,7 +378,9 @@ test("textos de tópico têm paginação independente do corpus", async ({
   });
   await page.goto("/analyses/topic-run");
   await page.getByRole("button", { name: "Tópicos", exact: true }).click();
-  await page.getByRole("button", { name: "Tópico 1", exact: true }).click();
+  await page.getByRole("button", { name: /^Tópico 1\b/ }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Tópico 1", exact: true })).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "documentos atribuídos a este tópico" })).toBeVisible();
   await expect(
     page.getByText("Texto da primeira página", { exact: true }),
   ).toBeVisible();
@@ -606,4 +609,32 @@ test("reconfigurar restaura parâmetros e usa o corpus preservado",async({page})
   expect(sent.source_analysis_id).toBe("preservado");
   expect(sent.filters.layer2).toEqual(["racism"]);
   expect(sent.stopwords).toEqual(["de","exemplo"]);
+});
+
+test("cliques repetidos enviam uma análise e é possível tentar outra vez após erro", async ({page}) => {
+  await authenticated(page);
+  let submissions = 0;
+  await page.route("**/api/analyses", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const attempt = ++submissions;
+    await route.fulfill(attempt === 1
+      ? {status: 503, json: {detail: "Fila temporariamente indisponível"}}
+      : {status: 201, json: {id: "test-run"}});
+  });
+  await page.goto("/analyses/new");
+  await page.getByLabel("Dataset", {exact:true}).selectOption("test-dataset");
+  await page.getByRole("button", {name:"Atualizar prévia"}).click();
+  for (let step = 0; step < 3; step++) {
+    await page.getByRole("button", {name:"Próximo",exact:true}).click();
+  }
+  const execute = page.getByRole("button", {name:"Executar análise"});
+  await execute.evaluate(button => {
+    (button as HTMLButtonElement).click();
+    (button as HTMLButtonElement).click();
+  });
+  await expect(page.getByText("Fila temporariamente indisponível")).toBeVisible();
+  expect(submissions).toBe(1);
+  await execute.click();
+  await expect(page).toHaveURL(/\/analyses\/test-run$/);
+  expect(submissions).toBe(2);
 });

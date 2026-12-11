@@ -1,4 +1,5 @@
 "use client";
+import { ScrollableRegion } from "./scrollable-region";
 import {researchLabel} from '@/lib/research-labels';
 import {
   useEffect,
@@ -63,6 +64,7 @@ import ResetPassword from "./reset-password";
 import { ScalingParameters } from "./scaling-parameters";
 import { methodNames, dimensionNames } from "@/lib/result-export";
 import { fieldLabel, parameterValue, reviewParameters } from "./corpus-summary";
+import { FieldTable } from "./field-table";
 import {loadAccountState,saveAccountState} from '@/lib/account-state';
 import {
   User,
@@ -137,6 +139,7 @@ export function Wizard({ userId }: { userId: string }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const restoring = useRef<any>(null);
   const submitted = useRef(false);
+  const submitting = useRef(false);
   const draftKey = "radar:draft:v1:" + userId;
   useEffect(() => {
     let active=true;
@@ -382,7 +385,19 @@ export function Wizard({ userId }: { userId: string }) {
     const c = meta?.capabilities?.[id];
     return typeof c === "object" ? c.available : c !== false;
   };
+  function selectPrevious(id:string) {
+    setSourceAnalysis(id);
+    const previous = sourceAnalyses.find((item:any)=>item.id===id);
+    if (previous) {
+      restoring.current = previous.dataset_id!==dataset ? {dataset:previous.dataset_id,filters:previous.filters||{}} : null;
+      setDataset(previous.dataset_id);
+      setFilters(previous.filters||{});
+    }
+    setPreview(null);
+  }
   async function execute() {
+    if (submitting.current || submitted.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -404,6 +419,7 @@ export function Wizard({ userId }: { userId: string }) {
     } catch (e: any) {
       setError(e.message);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -416,7 +432,7 @@ export function Wizard({ userId }: { userId: string }) {
       {draft && (
         <section className="draft-banner" aria-label="Rascunho disponível">
           <div>
-            <strong>Continuar uma análise não enviada?</strong>
+            <h2>Continuar uma análise não enviada?</h2>
             <p>
               {draft.name || methodNames[draft.method] || "Rascunho"} · salvo em{" "}
               {date(draft.updated)}
@@ -442,7 +458,7 @@ export function Wizard({ userId }: { userId: string }) {
           )}
         </div>
       )}
-      <div className="steps">
+      <div className="steps" role="list" aria-label="Etapas da análise">
         {[
           "Recorte dos dados",
           "Tipo de análise",
@@ -451,9 +467,11 @@ export function Wizard({ userId }: { userId: string }) {
         ].map((s, i) => (
           <div
             key={s}
+            role="listitem"
+            aria-current={i === step ? "step" : undefined}
             className={i === step ? "current" : i < step ? "done" : ""}
           >
-            <span>{i < step ? <Check size={14} /> : i + 1}</span>
+            <span aria-hidden="true">{i < step ? <Check size={14} /> : i + 1}</span>
             {i < step ? (
               <button
                 className="step-return"
@@ -470,7 +488,7 @@ export function Wizard({ userId }: { userId: string }) {
         ))}
       </div>
       {error && <Notice>{error}</Notice>}
-      <section className="panel wizard-panel" inert={!!draft||!draftReady}>
+      <section className="panel wizard-panel" hidden={!!draft} aria-busy={!draftReady} inert={!!draft||!draftReady}>
         <div className="wizard-section">
           <span className="eyebrow">ETAPA {step + 1} DE 4</span>
           <h2 ref={stepHeading} tabIndex={-1}>
@@ -533,26 +551,47 @@ export function Wizard({ userId }: { userId: string }) {
             </>}
             {!showCsv && meta && (
               <>
-                {dateRange && dateRange.min && dateRange.max && (
-                  <p className="dataset-period">
-                    Dados disponíveis: de {displayDate(dateRange.min)} a {displayDate(dateRange.max)}
-                  </p>
-                )}
-                {typeof datasetSummary?.total==="number"&&<p className="dataset-period">Ficha da base: {datasetSummary.total.toLocaleString('pt-BR')} documentos · {(datasetSummary.platforms||[]).map(researchLabel).join(', ')} · {datasetSummary.start?displayDate(datasetSummary.start):'sem data'} a {datasetSummary.end?displayDate(datasetSummary.end):'sem data'}. {datasetSummary.note}</p>}
+                {(dateRange?.min || typeof datasetSummary?.total==="number") && <section className="dataset-facts" aria-label="Ficha da base">
+                  <h4>Ficha da base</h4>
+                  <FieldTable caption="Disponibilidade na fonte selecionada" rows={[
+                    ["Documentos na fonte",typeof datasetSummary?.total==="number" ? datasetSummary.total.toLocaleString("pt-BR") : "—"],
+                    ["Plataformas",(datasetSummary?.platforms || []).map(researchLabel).join(", ") || "—"],
+                    ["Período disponível na fonte",[dateRange?.min || datasetSummary?.start,dateRange?.max || datasetSummary?.end].filter(Boolean).map(displayDate).join(" a ") || "—"],
+                  ]}/>
+                  {datasetSummary?.note && <small>{datasetSummary.note}</small>}
+                </section>}
                 <Field label="Encadear em outra análise (opcional)">
                   <select
                     value={sourceAnalysis}
-                    onChange={(e) => {const id=e.target.value;setSourceAnalysis(id);const a=sourceAnalyses.find((r:any)=>r.id===id);if(a){restoring.current=a.dataset_id!==dataset ? {dataset:a.dataset_id,filters:a.filters||{}} : null;setDataset(a.dataset_id);setFilters(a.filters||{});setPreview(null);}else setPreview(null);}}
+                    onChange={event=>selectPrevious(event.target.value)}
                   >
                     <option value="">Nenhuma (nova análise)</option>
                     {sourceAnalyses.map((a: any) => (
                       <option key={a.id} value={a.id}>
-                        {a.name} · {methodNames[a.analysis_type] || methods.find(m=>m.id===a.analysis_type)?.name || a.analysis_type}
+                        {a.name || methodNames[a.analysis_type] || a.analysis_type}
                       </option>
                     ))}
                   </select>
                   <small>Continua com o mesmo recorte e a mesma versão preservada dos dados. Para mudar o recorte, inicie um novo estudo.</small>
                 </Field>
+                {sourceAnalysis && (()=>{const previous=sourceAnalyses.find((item:any)=>item.id===sourceAnalysis);if(!previous)return null;const previousFilters=previous.filters || {};return <details className="previous-analysis" open><summary>Detalhes da análise anterior</summary><FieldTable caption="Recorte preservado" rows={[["Método",methodNames[previous.analysis_type] || previous.analysis_type],["Plataformas",parameterValue("platform",previousFilters.platform) || "Todas"],["Período",[previousFilters.start_date,previousFilters.end_date].filter(Boolean).map(displayDate).join(" a ") || "Disponível na análise"],["Categorias",parameterValue("layer2",previousFilters.layer2) || "Todas"]]}/></details>;})()}
+                {sourceAnalyses.length>0 && <details className="previous-analysis">
+                  <summary>Comparar recortes anteriores</summary>
+                  <ScrollableRegion className="result-table-scroll" label="Análises anteriores"><table>
+                    <caption className="visually-hidden">Análises disponíveis para encadear</caption>
+                    <thead><tr><th scope="col">Análise</th><th scope="col">Plataformas</th><th scope="col">Período</th><th scope="col">Categorias</th><th scope="col">Ação</th></tr></thead>
+                    <tbody>{sourceAnalyses.map((previous:any)=>{
+                      const cut=previous.filters || {};
+                      return <tr key={previous.id}>
+                        <th scope="row">{previous.name || methodNames[previous.analysis_type]}<small>{methodNames[previous.analysis_type]}</small></th>
+                        <td>{cut.platform ? parameterValue("platform",cut.platform) : "Todas"}</td>
+                        <td>{[cut.start_date,cut.end_date].filter(Boolean).map(displayDate).join(" a ") || "Sem período fixado"}</td>
+                        <td>{cut.layer2 ? parameterValue("layer2",cut.layer2) : "Todas"}</td>
+                        <td><Button type="button" variant="outline" disabled={sourceAnalysis===previous.id} onClick={()=>selectPrevious(previous.id)}>{sourceAnalysis===previous.id?"Selecionada":"Usar recorte"}</Button></td>
+                      </tr>;
+                    })}</tbody>
+                  </table></ScrollableRegion>
+                </details>}
                 <p>
                   Sem filtros de classificação, a análise usa os textos do
                   recorte independentemente das camadas.
@@ -997,6 +1036,7 @@ export function Wizard({ userId }: { userId: string }) {
             <aside className="wizard-context" aria-label="Resumo do recorte e ajuda dos parâmetros">
               <h3>Resumo da análise</h3>
               <dl><dt>Base</dt><dd>{datasets.find((item:any)=>item.id===dataset)?.display_name||'Selecione uma base'}</dd><dt>Período</dt><dd>{displayDate(filters.start_date)||'Início disponível'} a {displayDate(filters.end_date)||'Fim disponível'}</dd><dt>Documentos</dt><dd>{preview?`${(preview.total??preview.count??0).toLocaleString('pt-BR')} no recorte`:'Consultando documentos…'}</dd><dt>Método</dt><dd>{analysisName}</dd><dt>Parâmetros</dt><dd>{method==='descriptive'?descriptiveQuestion:method==='wordscores'?`${Object.keys(params.references||{}).length} textos e ${(params.reference_groups||[]).length} grupos de referência`:`${Object.keys(params).length} configuração(ões)`}</dd></dl>
+              {["lda","bertopic"].includes(method) && <div className="normalization-explainer"><strong>Agrupar formas da mesma palavra</strong><p>Escolha manter as formas originais, lematizar ou agrupar por radical. A escolha é registrada nos parâmetros.</p></div>}
               <div className="wizard-context-help" role="status"><strong>{focusedParameter}</strong><p>{parameterHelp[focusedParameter]||'Esta escolha será registrada com o resultado para permitir conferência e reprodução.'}</p></div>
             </aside>
           </div>
@@ -1011,71 +1051,20 @@ export function Wizard({ userId }: { userId: string }) {
               />
               <small>Se deixar em branco, será usado: {suggestedName}</small>
             </Field>
-            <dl className="review">
-              <dt>Dataset</dt>
-              <dd>{datasets.find((d) => d.id === dataset)?.display_name}</dd>
-              <dt>Método</dt>
-              <dd>{analysisName}</dd>
-              {method==="descriptive"&&<><dt>Pergunta respondida</dt><dd>{descriptiveQuestion}</dd></>}
-              <dt>Documentos</dt>
-              <dd>{preview ? (preview.total??preview.count).toLocaleString("pt-BR") : "Consultando documentos…"}</dd>
-              <dt>Filtros</dt>
-              <dd>
-                {Object.keys(filters).length ? (
-                  <ul className="review-filters">
-                    {Object.entries(filters).map(([key, value]) => (
-                      <li key={key}>
-                        <strong>
-                          {dimensionNames[key] ||
-                            (
-                              {
-                                start_date: "Data inicial",
-                                end_date: "Data final",
-                                keyword: "Palavra-chave",
-                              } as Record<string, string>
-                            )[key] ||
-                            key}
-                          :
-                        </strong>{" "}
-                        {Array.isArray(value)
-                          ? value.map(researchLabel).join(", ")
-                          : key === "layer1" ? parameterValue(key,value) : typeof value === "boolean"
-                            ? value
-                              ? "Sim"
-                              : "Não"
-                            : key.endsWith("_date") ? displayDate(String(value)) : researchLabel(value)}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  "Todos os documentos da base, sem filtros adicionais."
-                )}
-              </dd>
-              <dt>Parâmetros</dt>
-              <dd>
-                <dl className="parameter-summary">
-                  {reviewParameters(effectiveParams,method)
-                    .filter(([k]) => k !== "stopwords")
-                    .map(([k, v]) => (
-                      <div key={k}>
-                        <dt>{fieldLabel(k)}</dt>
-                        <dd>{parameterValue(k,v)}</dd>
-                      </div>
-                    ))}
-                </dl>
-              </dd>
-              {!["descriptive", "network","dictionary"].includes(method) && (
-                <>
-                  <dt>Palavras ignoradas</dt>
-                  <dd>
-                    <details>
-                      <summary>{stops.length} palavras na lista</summary>
-                      {stops.join(", ")}
-                    </details>
-                  </dd>
-                </>
-              )}
-            </dl>
+            <FieldTable caption="Resumo da revisão da análise" rows={[
+              ["Dataset",selectedDataset?.display_name || "—"],
+              ["Método",analysisName],
+              ...(method === "descriptive" ? [["Pergunta respondida",descriptiveQuestion] as [string,string]] : []),
+              ["Documentos",preview ? (preview.total ?? preview.count).toLocaleString("pt-BR") : "Consultando documentos…"],
+              ["Filtros",Object.keys(filters).length ? <ul className="review-filters">
+                {Object.entries(filters).map(([key,value])=><li key={key}><strong>{fieldLabel(key)}</strong> {parameterValue(key,value)}</li>)}
+              </ul> : "Todos os documentos da base, sem filtros adicionais."],
+              ...reviewParameters(effectiveParams,method).filter(([key])=>key!=="stopwords")
+                .map(([key,value])=>[fieldLabel(key),parameterValue(key,value)] as [string,string]),
+              ...(!["descriptive","network","dictionary"].includes(method)
+                ? [["Palavras ignoradas",<details><summary>{stops.length} palavras na lista</summary><p>{stops.join(", ")}</p></details>] as [string,React.ReactNode]]
+                : []),
+            ]}/>
             <div className="review-edit-actions">
               <Button variant="outline" onClick={() => setStep(0)}>
                 Editar recorte

@@ -2,13 +2,22 @@
 from datetime import date,datetime,time,timedelta
 from zoneinfo import ZoneInfo
 from functools import lru_cache
-from sqlalchemy import create_engine, event, inspect, MetaData, Table, select, func, cast, String, ARRAY, text
+from sqlalchemy import create_engine, event, inspect, MetaData, Table, select, func, cast, String, ARRAY, literal_column
 from app.core.config import settings
 
-FIELDS = {'id','text','text_normalized','platform','created_at','author','profile','collection','url','parent_id','reply_to','mention','source_id','target_id','interaction_type','layer1','layer2','layer3','layer4','kind','native_source_id','external_id','post_external_id','parent_external_id','root_post_id','hierarchy_depth','hate_probability'}
+FIELDS = {'id','text','text_normalized','platform','created_at','author','profile','collection','url','parent_id','reply_to','mention','source_id','target_id','interaction_type','layer1','layer2','layer3','layer4','human_layer1','model_version','kind','native_source_id','external_id','post_external_id','parent_external_id','root_post_id','hierarchy_depth','hate_probability'}
 
 def date_boundary(value,end=False,timezone=None):
-    parsed=date.fromisoformat(value)+(timedelta(days=1) if end else timedelta())
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
+        if end:
+            parsed += timedelta(days=1)
+    except (ValueError, OverflowError):
+        raise ValueError('Data inválida ou fora do intervalo. Use AAAA-MM-DD.') from None
     return datetime.combine(parsed,time.min,tzinfo=ZoneInfo(timezone)) if timezone else parsed
 
 @lru_cache
@@ -95,7 +104,7 @@ class DatasetAdapter:
                 unique += [c['column_names'] for c in inspector.get_indexes(target.name,target.schema) if c.get('unique')]
                 unique += [inspector.get_pk_constraint(target.name,target.schema).get('constrained_columns',[])]
                 if [target_key] not in unique:raise ValueError('A junção da classificação deve ter uma chave única para não duplicar documentos.')
-                self.from_clause=self.table.outerjoin(target,self.table.c[source_key]==target.c[target_key])
+                self.from_clause=self.from_clause.outerjoin(target,self.table.c[source_key]==target.c[target_key])
                 self.columns.update({key:target.c[value] for key,value in fields.items()})
                 self.classification_tables.append(target)
                 self.classification_table=target
@@ -106,23 +115,25 @@ class DatasetAdapter:
         return self.config.get('network',{}).get('resolver')=='source_hierarchy' and {'id','platform','author','kind','native_source_id','external_id','parent_id','parent_external_id','post_external_id'}<=self.columns.keys()
 
     def query(self, filters, fields=None):
-        selected=self.columns if fields is None else {key:self.columns[key] for key in fields if key in self.columns}
-        # Adiciona campos calculados (expr:) se solicitados ou se for seleção completa
+        selected=self.columns.copy() if fields is None else {key:self.columns[key] for key in fields if key in self.columns}
+        # Project expressions configured in the registry, never in request filters.
         if fields is None:
             for key, expr in self.expr_fields.items():
-                selected[key] = text(expr).label(key)
+                selected[key] = literal_column(expr)
         elif any(k in self.expr_fields for k in fields):
             for key in fields:
                 if key in self.expr_fields:
-                    selected[key] = text(self.expr_fields[key]).label(key)
+                    selected[key] = literal_column(self.expr_fields[key])
         query = select(*(column.label(key) for key, column in selected.items())).select_from(self.from_clause)
         for key, value in filters.items():
             if value is None or value == '' or value == []: continue
             if key == 'layer2_exclusive':
-                selected=filters.get('layer2') or []
-                if value and selected and 'layer2' in self.columns and isinstance(self.columns['layer2'].type,ARRAY):
+                categories=filters.get('layer2') or []
+                if not isinstance(categories,list):
+                    categories=[categories]
+                if value and categories and 'layer2' in self.columns and isinstance(self.columns['layer2'].type,ARRAY):
                     from sqlalchemy.dialects.postgresql import array
-                    query=query.where(self.columns['layer2'].contained_by(cast(array(selected),self.columns['layer2'].type)))
+                    query=query.where(self.columns['layer2'].contained_by(cast(array(categories),self.columns['layer2'].type)))
                 continue
             if key in {'start_date','end_date'}:
                 if 'created_at' not in self.columns: raise ValueError('Data indisponível neste dataset.')
@@ -187,7 +198,7 @@ class DatasetAdapter:
         return resolve_network(self,filters,limit)
 
     def units(self,filters,unit='document',search='',page=1,page_size=20):
-        from app.analyses.units import author_key
+        from app.analyses.units import author_key, text_preview
         if unit not in ('document','author'):raise ValueError('Unidade de escalonamento inválida.')
         if unit=='author' and not {'author','platform'}<=self.columns.keys():raise ValueError('Unidade de autor exige nome e plataforma disponíveis.')
         corpus=self.query(filters,fields=['id','text','platform','author']).subquery()
@@ -198,7 +209,7 @@ class DatasetAdapter:
                 query=query.where(or_(cast(corpus.c.id,String).icontains(search,autoescape=True),cast(corpus.c.text,String).icontains(search,autoescape=True)))
             query=query.order_by(corpus.c.id)
         else:
-            query=select(corpus.c.platform,corpus.c.author,func.count().label('document_count'),func.min(func.substr(corpus.c.text,1,300)).label('text')).where(corpus.c.author.is_not(None),func.trim(corpus.c.author)!='',corpus.c.platform.is_not(None)).group_by(corpus.c.platform,corpus.c.author).order_by(corpus.c.platform,corpus.c.author)
+            query=select(corpus.c.platform,corpus.c.author,func.count().label('document_count'),func.min(func.substr(corpus.c.text,1,301)).label('text')).where(corpus.c.author.is_not(None),func.trim(corpus.c.author)!='',corpus.c.platform.is_not(None)).group_by(corpus.c.platform,corpus.c.author).order_by(corpus.c.platform,corpus.c.author)
             if search:
                 pending = select(corpus.c.platform,corpus.c.author).where(cast(corpus.c.text,String).icontains(search,autoescape=True)).distinct().subquery()
                 query=query.join(pending,(corpus.c.platform==pending.c.platform)&(corpus.c.author==pending.c.author))
@@ -209,7 +220,7 @@ class DatasetAdapter:
         for row in rows[:page_size]:
             key=str(row['id']) if unit=='document' else author_key(row['platform'],row['author'])
             label = f"{key if unit=='author' else 'ID '+key} · {row.get('platform') or 'Sem plataforma'}"
-            items.append({'id':key,'label':label,'platform':row.get('platform'),'text':str(row.get('text') or '')[:300], 'document_count':row.get('document_count',1)})
+            items.append({'id':key,'label':label,'platform':row.get('platform'),'text':text_preview(row.get('text')), 'document_count':row.get('document_count',1)})
         return {'items':items,'has_more':more,'page':page,'unit_identity':'platform_author'}
 
     def metadata(self):
@@ -226,7 +237,7 @@ class DatasetAdapter:
         import shutil
         text = 'text' in self.columns
         def capability(available,reason): return {'available':bool(available),'reason':None if available else reason}
-        return {'defaults':{'embedding_model':settings.bertopic_embedding_model,'embedding_revision':settings.bertopic_embedding_revision},'study_periods':self.config.get('study_periods',[]),'default_filters':self.config.get('default_filters',{}),'fields': list(self.columns), 'values': values, 'layer2_multilabel': 'layer2' in self.columns and isinstance(self.columns['layer2'].type, ARRAY), 'unavailable_dimensions':[k for k in ('collection','layer1','layer2','layer3','layer4') if k not in self.columns], 'capabilities': {
+        return {'defaults':{'wordfish_sparse':bool(settings.wordfish_sparse_r_library),'embedding_model':settings.bertopic_embedding_model,'embedding_revision':settings.bertopic_embedding_revision},'study_periods':self.config.get('study_periods',[]),'default_filters':self.config.get('default_filters',{}),'fields': list(self.columns), 'values': values, 'layer2_multilabel': 'layer2' in self.columns and isinstance(self.columns['layer2'].type, ARRAY), 'unavailable_dimensions':[k for k in ('collection','layer1','layer2','layer3','layer4') if k not in self.columns], 'capabilities': {
             'descriptive': capability(True,''),
             'lexical': capability(text,'Texto indisponível neste dataset.'),
             'lda': capability(text,'Texto indisponível neste dataset.'),

@@ -43,7 +43,7 @@ const data = {
   notes: ["Somente fixture de teste."],
   provenance: { corpus_sha256: "fixture-hash" },
 };
-async function setup(page: any, result: any = data, type = "descriptive") {
+async function setup(page: any, result: any = data, type = "descriptive", name = run.name) {
   await page.route("**/api/**", async (route: any) => {
     const path = new URL(route.request().url()).pathname;
     let body: any = [];
@@ -55,7 +55,7 @@ async function setup(page: any, result: any = data, type = "descriptive") {
         is_active: true,
       };
     if (path === "/api/analyses/visual-run")
-      body = { ...run, analysis_type: type };
+      body = { ...run, name, analysis_type: type };
     if (path.endsWith("/results")) body = result;
     if (path.endsWith("/export"))
       body = {
@@ -481,7 +481,9 @@ test("gráfico abre textos com seleção explícita e permite limpar", async ({
   const request = page.waitForRequest((r) => r.url().includes("/documents?"));
   await card
     .getByRole("button", { name: "Ver textos de Teste", exact: true })
-    .click();
+    .press("Enter");
+  const documentsTitle = page.getByRole("heading", { name: "Textos do corpus" });
+  await expect(documentsTitle).toBeFocused();
   const url = new URL((await request).url());
   expect(url.searchParams.get("dimension")).toBe("platform");
   expect(url.searchParams.get("value")).toBe("Teste");
@@ -495,11 +497,19 @@ test("gráfico abre textos com seleção explícita e permite limpar", async ({
   const clear = page.waitForRequest(
     (r) => r.url().includes("/documents?") && !r.url().includes("dimension="),
   );
-  await page.getByRole("button", { name: "Limpar seleção dos textos" }).click();
+  await page.getByRole("button", { name: "Limpar seleção dos textos" }).press("Enter");
+  await expect(documentsTitle).toBeFocused();
   await clear;
   await expect(
     page.getByText("Seleção adicional: Plataforma: Teste"),
   ).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Visão geral", exact: true }).press("Enter");
+  await page.getByLabel("Dimensão da distribuição").getByRole("button", { name: "Plataforma", exact: true }).press("Enter");
+  await card.getByText("Consultar valores e abrir textos", { exact: true }).press("Enter");
+  await card.getByRole("button", { name: "Ver textos de Teste", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Voltar ao gráfico", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Explore os resultados" })).toBeFocused();
 });
 
 test("preferências persistem e comparação destaca filtros diferentes", async ({
@@ -558,4 +568,16 @@ test("preferências persistem e comparação destaca filtros diferentes", async 
     path: "test-results/comparison-mobile.png",
     fullPage: true,
   });
+});
+
+test("avaliação por versão e título histórico longo cabem na tela estreita", async ({page}) => {
+  await page.setViewportSize({width:320,height:800});
+  await setup(page, {...data, classification_evaluation:{a:{
+    documents:5, excluded:3, versions:[{model_version:"modelo-v1", paired:2, errors:1, error_rate:0.5}],
+  }}}, "descriptive", "TítuloExtenso".repeat(15));
+  const evaluation = page.getByRole("region", {name:"Avaliação da classificação"});
+  await expect(evaluation).toContainText("50%");
+  await expect(evaluation).toContainText("1 discordância em 2 pares");
+  await expect(evaluation).toContainText("3 de 5 documentos");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });

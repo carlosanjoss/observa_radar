@@ -1,6 +1,8 @@
 """Stable unit contract shared by the no-code picker and scaling engine."""
 import json
 import hashlib
+import re
+import math
 
 def author_key(platform,author):
     if not platform or not author or not str(author).strip():return None
@@ -50,10 +52,59 @@ def public_result(result):
         data['provenance'] = provenance
     return data
 
+HANDLE = re.compile(r"(?<![\w@])@[\w]+(?:[.-][\w]+)*")
+PROFILE = re.compile(r"https?://(?:www\.)?(?:(?:x|twitter|instagram|threads|tiktok)\.com|youtube\.com)/@?[A-Za-z0-9_.-]+(?=[\s/?#]|$)", re.IGNORECASE)
+
+
+def public_text(value):
+    if not isinstance(value, str):
+        return value
+    return HANDLE.sub('[perfil oculto]', PROFILE.sub('[perfil oculto]', value))
+
+
+def text_preview(text, limit=300):
+    displayed = public_text(str(text or '')).strip()
+    if len(displayed) <= limit:
+        return displayed
+    if displayed[limit].isspace():
+        return displayed[:limit].rstrip() + '…'
+    words = displayed[:limit].split()
+    if len(words) > 1:
+        return ' '.join(words[:-1]) + '…'
+    return 'Prévia abreviada por conter um termo muito longo.'
+
+
+def public_occurrence(row):
+    fields = ('left', 'term', 'right', 'document_id', 'platform', 'created_at', 'left_neighbor', 'right_neighbor')
+    display = {field: row[field] for field in fields if field in row}
+    for field in ('left', 'term', 'right', 'left_neighbor', 'right_neighbor'):
+        if field in display:
+            display[field] = public_text(display[field])
+    if str(row.get('left') or '').endswith('@') and row.get('term'):
+        display['left'] = display['left'][:-1]
+        display['term'] = '[perfil oculto]'
+    return display
+
+
+def public_probability(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        score = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return score if math.isfinite(score) and 0 <= score <= 1 else None
+
+
 def public_document(row):
     # Keep content and research dimensions, omit raw identifying columns.
     fields = ('id','text','platform','created_at','collection','layer1','layer2','layer3','layer4','hate_probability','kind')
-    return {key:row[key] for key in fields if key in row}
+    public = {key:row[key] for key in fields if key in row}
+    if 'text' in public:
+        public['text'] = public_text(public['text'])
+    if 'hate_probability' in public:
+        public['hate_probability'] = public_probability(public['hate_probability'])
+    return public
 
 
 def public_network(result):

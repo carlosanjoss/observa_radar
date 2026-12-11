@@ -19,13 +19,13 @@ export function ScalingParameters({dataset,filters,method,params,metadata,source
   useEffect(()=>{
     let active=true;setBusy(true);setError("");
     const timer=setTimeout(()=>{
-      post('/corpus/units',{dataset_id:dataset,filters,unit,search,page,page_size:20})
+      post('/corpus/units',{dataset_id:dataset,filters,unit,search,page,page_size:20,source_analysis_id:sourceAnalysis||undefined})
         .then(r=>{if(active){setItems(r.items||[]);setMore(!!r.has_more);}})
         .catch(e=>{if(active){setError(e.message);setItems([]);setMore(false);}})
         .finally(()=>{if(active)setBusy(false);});
     },200);
     return ()=>{active=false;clearTimeout(timer);};
-  },[dataset,filters,unit,search,page]);
+  },[dataset,filters,unit,search,page,sourceAnalysis]);
   useEffect(()=>{
     const groups=params.reference_groups||[];
     setGroupCounts({});setGroupError("");
@@ -37,6 +37,7 @@ export function ScalingParameters({dataset,filters,method,params,metadata,source
     return ()=>{active=false;};
   },[dataset,filters,params.reference_groups,sourceAnalysis,method]);
   function choose(item:any) {
+    if(method==='wordfish' && params.direction?.[1-pole]===item.id)return;
     setChosen(item.id);setSelectedUnit(item);
     if(method==='wordfish'){
       const direction=[...(params.direction||['',''])];direction[pole]=item.id;
@@ -50,11 +51,29 @@ export function ScalingParameters({dataset,filters,method,params,metadata,source
   return <section className="scaling-picker"><h3>{method==='wordscores'?'Textos de referência':'Orientação da escala'}</h3>
     <p>{method==='wordscores'?'Escolha textos individuais ou grupos com posições conhecidas. Use números distintos, por exemplo −1 e +1 para os dois lados da escala.':'O Wordfish estima as posições automaticamente. Se quiser orientar os polos, selecione dois textos distintos.'}</p>
     {unit==='author'&&<p>Autores são agrupados por plataforma e nome armazenado. Homônimos e variações do nome exigem revisão do pesquisador.</p>}
-    <Field label="Buscar unidades no recorte"><input value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} placeholder="ID ou trecho do texto"/></Field>
-    <p>A busca seleciona um texto individual. Para escolher grupos inteiros, use os filtros de grupo.</p>
-    {method==="wordfish" && <Field label="Polo a selecionar"><select value={pole} onChange={e=>setPole(Number(e.target.value))}><option value={0}>Texto do lado negativo</option><option value={1}>Texto do lado positivo</option></select></Field>}
+    <div className="unit-search-controls"><Field label="Buscar unidades no recorte"><input value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} placeholder="ID ou trecho do texto"/></Field>
+    <p>A busca seleciona um texto individual. Para escolher grupos inteiros, use os filtros de grupo.</p></div>
+    {method==="wordfish" && metadata?.defaults?.wordfish_sparse && <Field label="Ajuste do Wordfish"><select value={params.wordfish_solver || "dense"} onChange={e=>onChange({...params, wordfish_solver:e.target.value, wordfish_vocabulary_limit:e.target.value === "sparse" ? undefined : params.wordfish_vocabulary_limit})}><option value="dense">Ajuste padrão</option><option value="sparse">Ajuste esparso · vocabulário integral</option></select></Field>}
+    {method==="wordfish" && params.wordfish_solver !== "sparse" && <Field label="Limite de termos do Wordfish (opcional)"><input type="number" min="2" max="30000" value={params.wordfish_vocabulary_limit ?? ""} onChange={e=>onChange({...params,wordfish_vocabulary_limit:e.target.value === "" ? undefined : Number(e.target.value)})}/><small>Reduz o vocabulário por frequência e cobertura. O resultado informa os termos e as unidades que puderam entrar no cálculo.</small></Field>}
+    {method==="wordscores" && <label><input type="checkbox" checked={!!params.exclude_conflicting_references} onChange={e=>onChange({...params,exclude_conflicting_references:e.target.checked})}/> Retirar referências conflitantes da calibração e estimar suas posições</label>}
+    {method==="wordfish" && <div className="unit-poles">
+      <Field label="Polo a selecionar"><select value={pole} onChange={event=>setPole(Number(event.target.value))}>
+        <option value={0}>Texto do lado negativo</option><option value={1}>Texto do lado positivo</option>
+      </select></Field>
+      <p aria-live="polite">Polo atual: <strong>{pole===0?"lado negativo":"lado positivo"}</strong>{params.direction?.[pole] ? " · ID "+params.direction[pole] : " · nenhum texto selecionado"}.</p>
+    </div>}
     {error&&<Notice>{error}</Notice>}
-    {busy ? <p role="status">Buscando textos…</p> : <ul className="unit-results">{items.map(item=><li key={item.id}><strong>ID {item.id}{item.platform ? " · "+researchLabel(item.platform) : ""}</strong><p>{item.text}</p><Button variant="outline" type="button" aria-label={"Selecionar ID "+item.id} onClick={()=>choose(item)}>Selecionar</Button></li>)}</ul>}
+    {busy ? <p role="status">Buscando textos…</p> : <ul className="unit-results">
+      {items.map(item=>{
+        const selected = method==="wordfish" ? params.direction?.[pole]===item.id : chosen===item.id;
+        const otherPole = method==="wordfish" && params.direction?.[1-pole]===item.id;
+        const action = otherPole ? "No outro polo" : selected ? "Selecionado" : "Selecionar";
+        return <li key={item.id} className="unit-result" data-selected={selected}>
+          <div><strong>ID {item.id}</strong>{item.platform && <span>{researchLabel(item.platform)}</span>}<p>{item.text || "Prévia indisponível."}</p></div>
+          <Button variant="outline" type="button" disabled={otherPole} aria-pressed={selected} aria-label={`${action} ID ${item.id}`} onClick={()=>choose(item)}>{action}</Button>
+        </li>;
+      })}
+    </ul>}
     {method==='wordscores'?<>
       <div className="form-grid">
       <Field label="Posição da referência"><input type="number" step="any" value={position} onChange={e=>setPosition(e.target.value)}/></Field></div>

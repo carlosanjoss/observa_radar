@@ -77,11 +77,49 @@ async def upload_csv(
 
 
 class CorpusUnits(Corpus):
+    source_analysis_id: str | None = None
     unit: Literal['document','author']='document'
     search: str = Field('',max_length=200)
 
 @router.post('/api/corpus/units')
 def corpus_units(payload:CorpusUnits,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    if payload.source_analysis_id:
+        from app.analyses.snapshots import batches, snapshot_id
+        from app.analyses.units import author_key, text_preview
+
+        source = analysis_access(db, user, payload.source_analysis_id)
+        identifier = snapshot_id(db, source)
+        if not identifier or source.dataset_id != payload.dataset_id or source.filters != payload.filters:
+            raise HTTPException(409, 'O recorte diverge do estudo preservado.')
+        offset = (payload.page - 1) * payload.page_size
+        search = payload.search.casefold().strip()
+        rows = []
+        total = 0
+        authors = {}
+        for batch in batches(db, identifier):
+            for document in batch:
+                key = str(document['id']) if payload.unit == 'document' else author_key(document.get('platform'), document.get('author'))
+                if key is None:
+                    continue
+                body = str(document.get('text') or '')
+                matched = not search or search in key.casefold() or search in body.casefold()
+                if payload.unit == 'author':
+                    entry = authors.setdefault(key, {'id':key,'platform':document.get('platform'),'text':text_preview(body),'document_count':0,'matched':False})
+                    entry['document_count'] += 1
+                    entry['matched'] |= matched
+                elif matched:
+                    if offset <= total < offset + payload.page_size + 1:
+                        rows.append({'id':key,'platform':document.get('platform'),'text':text_preview(body),'document_count':1})
+                    total += 1
+        if payload.unit == 'author':
+            matched_rows = [{k: v for k,v in row.items() if k != 'matched'}
+                            for row in authors.values() if row['matched']]
+            rows = sorted(matched_rows, key=lambda row: (row['platform'] or '', row['id']))[offset:offset+payload.page_size+1]
+        for item in rows:
+            caption = item['id'] if payload.unit == 'author' else 'ID ' + item['id']
+            item['label'] = f"{caption} · {item['platform'] or 'Sem plataforma'}"
+        return {'items':rows[:payload.page_size],'has_more':len(rows)>payload.page_size,
+                'page':payload.page,'unit_identity':'platform_author'}
     adapter=DatasetAdapter(dataset_access(db,user,payload.dataset_id))
     return adapter.units(payload.filters,payload.unit,payload.search,payload.page,payload.page_size)
 

@@ -286,3 +286,157 @@ def test_chart_drilldown_intersects_original_corpus(client,monkeypatch):
     assert web.get(endpoint,params={'dimension':'period','value':'not-a-date'}).status_code==422
     assert web.get(endpoint,params={'dimension':'arbitrary','value':'x'}).status_code==422
     assert web.get(endpoint,params={'dimension':'keyword','value':"' OR 1=1 --"}).json()['total']==0
+
+def test_multiple_classification_joins_preserve_all_layers():
+    engine = create_engine('sqlite://')
+    meta = MetaData()
+    documents = Table('docs_join', meta, Column('id', String, primary_key=True))
+    labels = Table('labels_join', meta, Column('id', String, primary_key=True), Column('label', String))
+    severity = Table('severity_join', meta, Column('id', String, primary_key=True), Column('level', String))
+    meta.create_all(engine)
+    with engine.begin() as db:
+        db.execute(documents.insert(), [{'id':'a'}, {'id':'b'}])
+        db.execute(labels.insert(), [{'id':'a','label':'hate'}, {'id':'b','label':'other'}])
+        db.execute(severity.insert(), [{'id':'a','level':'N3'}, {'id':'b','level':'N2'}])
+    dataset = DatasetRegistry(source_schema='', source_table='docs_join', adapter_config={
+        'fields': {'id':'id'},
+        'classification_joins': [
+            {'table':'labels_join','source_key':'id','target_key':'id','fields':{'layer1':'label'}},
+            {'table':'severity_join','source_key':'id','target_key':'id','fields':{'layer3':'level'}},
+        ],
+    })
+    adapter = DatasetAdapter(dataset, engine)
+    assert adapter.count({'layer1':'hate'}) == 1
+    assert [(r['id'],r['layer1'],r['layer3']) for r in adapter.records({})] == [
+        ('a','hate','N3'), ('b','other','N2'),
+    ]
+
+
+@pytest.mark.parametrize('invalid_date', [20261031, ['2026-10-31'], '20261031', '2026-02-29', '9999-12-31'])
+def test_invalid_or_unrepresentable_end_date_is_a_validation_error(invalid_date):
+    from app.datasets.adapter import date_boundary
+    with pytest.raises(ValueError, match='Data'):
+        date_boundary(invalid_date, end=True)
+
+
+def test_full_projection_keeps_computed_columns_out_of_filter_bindings():
+    engine = create_engine('sqlite://')
+    meta = MetaData()
+    table = Table('computed_docs', meta, Column('id', String, primary_key=True), Column('body', String))
+    meta.create_all(engine)
+    with engine.begin() as db:
+        db.execute(table.insert(), {'id':'a','body':'Texto'})
+    adapter = DatasetAdapter(DatasetRegistry(source_schema='',source_table='computed_docs',
+        adapter_config={'fields':{'id':'id','text':'body','collection':"expr:'controle'"}}),engine)
+    assert adapter.records({})[0]['collection'] == 'controle'
+    assert 'collection' not in adapter.columns
+    with pytest.raises(ValueError, match='Filtro não disponível'):
+        adapter.count({'collection':'controle'})
+
+def test_broker_error_does_not_overwrite_worker_state(client, monkeypatch):
+    from sqlalchemy import select, update
+    from app.jobs.tasks import execute_analysis
+
+    web, db = client
+    db.add(DatasetRegistry(id='data',display_name='Fixture',source_schema='',source_table='fixture',is_active=True))
+    db.add(DatasetPermission(user_id='RESEARCHER',dataset_id='data'))
+    db.commit()
+
+    class Adapter:
+        columns = {'id': None, 'text': None}
+        def __init__(self, *_): pass
+        def count(self, _): return 1
+
+    monkeypatch.setattr('app.analyses.routes.DatasetAdapter', Adapter)
+    def accept_then_disconnect(identifier):
+        db.execute(update(AnalysisRun).where(AnalysisRun.id == identifier).values(status='running'))
+        db.commit()
+        raise ConnectionError('Resposta do broker perdida')
+
+    monkeypatch.setattr(execute_analysis, 'delay', accept_then_disconnect)
+    login(web)
+    response = web.post('/api/analyses', json={
+        'name':'Controle de fila','dataset_id':'data','analysis_type':'lexical',
+    })
+    assert response.status_code == 201
+    assert response.json()['status'] == 'running'
+
+    def unavailable(_):
+        raise ConnectionError
+    monkeypatch.setattr(execute_analysis, 'delay', unavailable)
+    response = web.post('/api/analyses', json={
+        'name':'Fila indisponível','dataset_id':'data','analysis_type':'lexical',
+    })
+    assert response.json()['status'] == 'failed'
+    assert db.scalar(select(AnalysisRun).where(AnalysisRun.id==response.json()['id'])).completed_at is not None
+
+def test_preview_rejects_invalid_date_and_expired_session(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import DateTime, update
+    from app.models.entities import UserSession
+
+    web, db = client
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    metadata = MetaData()
+    Table('dated_docs', metadata, Column('id', String, primary_key=True), Column('created_at', DateTime))
+    metadata.create_all(engine)
+    source = DatasetRegistry(id='dated-data',display_name='Controle de datas',source_schema='',
+        source_table='dated_docs',is_active=True,adapter_config={'id':'id','created_at':'created_at'})
+    db.add(source)
+    db.add(DatasetPermission(user_id='RESEARCHER',dataset_id=source.id))
+    db.commit()
+    monkeypatch.setattr('app.datasets.routes.DatasetAdapter',lambda dataset: DatasetAdapter(dataset,engine))
+    login(web)
+    body = {'dataset_id':source.id, 'filters':{'end_date':['2026-10-31']}}
+    response = web.post('/api/corpus/preview',json=body)
+    assert response.status_code == 422
+    assert 'AAAA-MM-DD' in response.json()['detail']
+    db.execute(update(UserSession).values(expires_at=datetime.now(timezone.utc)-timedelta(seconds=1)))
+    db.commit()
+    assert web.post('/api/corpus/preview',json=body).status_code == 401
+
+def test_exclusive_category_treats_scalar_label_as_one_category():
+    from sqlalchemy.dialects.postgresql import ARRAY, dialect
+
+    metadata = MetaData()
+    table = Table('classified', metadata, Column('id', String), Column('layer2', ARRAY(String)))
+    adapter = object.__new__(DatasetAdapter)
+    adapter.columns = dict(table.c.items())
+    adapter.from_clause = table
+    adapter.expr_fields = {}
+    scalar = adapter.query({'layer2':'racism','layer2_exclusive':True})
+    group = adapter.query({'layer2':['racism'],'layer2_exclusive':True})
+    assert scalar.compare(group)
+    assert set(scalar.compile(dialect=dialect()).params.values()) == {'racism'}
+
+def test_identical_active_jobs_are_reused_without_blocking_new_execution(client, monkeypatch):
+    from app.jobs.tasks import execute_analysis
+
+    web, db = client
+    db.add(DatasetRegistry(id='concurrent-data', display_name='Fixture', source_schema='',
+                           source_table='fixture', is_active=True))
+    db.add(DatasetPermission(user_id='RESEARCHER', dataset_id='concurrent-data'))
+    db.commit()
+    login(web)
+
+    class Adapter:
+        columns = {'id': None, 'text': None}
+        def __init__(self, *_): pass
+        def count(self, _): return 1
+
+    dispatched = []
+    def enqueue(identifier):
+        dispatched.append(identifier)
+        return type('Task', (), {'id': identifier})()
+
+    monkeypatch.setattr('app.analyses.routes.DatasetAdapter', Adapter)
+    monkeypatch.setattr(execute_analysis, 'delay', enqueue)
+    payload = {'dataset_id': 'concurrent-data', 'name': 'Controle', 'analysis_type': 'lexical'}
+    first = web.post('/api/analyses', json=payload).json()
+    second = web.post('/api/analyses', json=payload).json()
+    assert dispatched == [first['id']] and second['id'] == first['id']
+    assert 'submission_key' not in second
+    web.post(f"/api/analyses/{first['id']}/cancel")
+    third = web.post('/api/analyses', json=payload).json()
+    assert dispatched == [first['id'], third['id']]
+    assert third['id'] != first['id']

@@ -23,6 +23,8 @@ def public_user(user): return {k: getattr(user,k) for k in ('id','name','email',
 
 def obj(row):
     values = {c.name:getattr(row,c.name) for c in row.__table__.columns}
+    if isinstance(row,AnalysisRun):
+        values.pop('submission_key', None)
     if isinstance(row,AnalysisRun) and row.analysis_type in ('wordscores','wordfish'):
         from app.analyses.units import public_parameters, public_result
         values['parameters']=public_parameters(row.parameters)

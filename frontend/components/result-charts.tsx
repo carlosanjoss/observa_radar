@@ -1,5 +1,7 @@
 "use client";
+import { ScrollableRegion } from "./scrollable-region";
 import {CrossTable,TimeBreakdown,Occurrences,periodLabel} from './research-panels';
+import {TopicDiagnostics} from "./topic-diagnostics";
 import ResultIntegrity from './result-integrity';
 import {scalingQuality} from '@/lib/result-quality';
 import { useState, useEffect, type ReactNode } from "react";
@@ -128,7 +130,7 @@ function Bars({
               tick={({ x, y, payload }) => {
                 const label = String(payload.value);
                 const lines = axisLabelLines(label);
-                return <text x={x} y={y} textAnchor="end" fill="#35435d" fontSize={12} fontFamily="monospace" aria-label={label}>
+                return <text x={x} y={y} textAnchor="end" fill="#35435d" fontSize={12} fontFamily="monospace" role="img" aria-label={label}>
                   <title>{label}</title>
                   {lines.map((line, i) => <tspan key={i} x={x} dy={i === 0 ? 4 - (lines.length - 1) * 7 : 14}>{line}</tspan>)}
                 </text>;
@@ -154,7 +156,7 @@ function Bars({
               }}
               cursor={onSelect ? "pointer" : "default"}
               dataKey="value"
-              fill={signed ? "#238b84" : "#7760d7"}
+              fill={signed ? "#238b84" : "#186f66"}
               radius={[0, 4, 4, 0]}
               isAnimationActive={false}
               label={{
@@ -179,7 +181,7 @@ function Bars({
             ? "Consultar valores e abrir textos"
             : "Consultar valores em tabela"}
         </summary>
-        <div className="result-table-scroll">
+        <ScrollableRegion className="result-table-scroll" label="Distribuição de tópicos">
           <table>
             <thead>
               <tr>
@@ -208,7 +210,7 @@ function Bars({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
         <div className="table-pager"><span>{sorted.length} {sorted.length === 1 ? "valor" : "valores"} · página {currentPage+1}</span><button disabled={!currentPage} onClick={()=>setTablePage(currentPage-1)}>Valores anteriores</button><button disabled={(currentPage+1)*20>=sorted.length} onClick={()=>setTablePage(currentPage+1)}>Próximos valores</button></div>
       </details>
     </>
@@ -237,7 +239,7 @@ function WordCloud({ terms,onSelect }: { terms: any[];onSelect?:(term:string)=>v
     <svg
       data-export-svg
       viewBox={`0 0 600 ${height}`}
-      role="img"
+      role={onSelect ? "group" : "img"}
       aria-label="Nuvem dos termos mais frequentes"
       className="cloud-svg"
     >
@@ -264,7 +266,7 @@ function WordCloud({ terms,onSelect }: { terms: any[];onSelect?:(term:string)=>v
                   lengthAdjust="spacingAndGlyphs"
                   fontSize={t.size}
                   fontWeight="600"
-                  fill="#6f50c9"
+                  fill="#176359"
                 >
                   <title>
                     {t.term}: {t.frequency}
@@ -310,7 +312,7 @@ function ResultTable({
           }}
         />
       </label>
-      <div className="result-table-scroll">
+      <ScrollableRegion className="result-table-scroll" label="Distribuição no corpus">
         <table>
           <thead>
             <tr>
@@ -339,7 +341,7 @@ function ResultTable({
         {!shown.length && (
           <p className="table-empty">Nenhuma linha corresponde à busca.</p>
         )}
-      </div>
+      </ScrollableRegion>
       <div className="table-pager">
         <span>{filtered.length.toLocaleString("pt-BR")} linhas</span>
         <button disabled={!page} onClick={() => setPage(page - 1)}>
@@ -397,7 +399,7 @@ export default function ResultCharts({
     <>
       <div className="visual-toolbar">
         <div>
-          <h2>Explore os resultados</h2>
+          <h2 tabIndex={-1}>Explore os resultados</h2>
           <p>Amplie os painéis e consulte os valores sem perder o contexto.</p>
         </div>
         <label>
@@ -411,7 +413,7 @@ export default function ResultCharts({
             ))}
           </select>
         </label>
-        {Object.values(data.counts||{}).some((values:any)=>Object.prototype.hasOwnProperty.call(values,"(ausente)"))&&<label><input type="checkbox" checked={showMissing} onChange={(event)=>setShowMissing(event.target.checked)}/> Incluir valores ausentes</label>}
+        {(Object.values(data.counts||{}).some((values:any)=>Object.prototype.hasOwnProperty.call(values,"(ausente)")) || data.time_breakdown?.some((row:any)=>row.value === "(ausente)"))&&<label><input type="checkbox" checked={showMissing} onChange={(event)=>setShowMissing(event.target.checked)}/> Incluir valores ausentes</label>}
       </div>
       <div className="result-charts">
         {data.identity_audit && <Card id="identity-audit" title="Qualidade da identificação dos perfis" caption="Diagnóstico dos identificadores armazenados"><p>{data.identity_audit.native_id_nodes} perfis com ID nativo · {data.identity_audit.fallback_nodes} dependem de identificação por nome.</p><p>{data.identity_audit.note}</p><p>{data.identity_audit.shared_labels?.length||0} nomes compartilhados por perfis distintos. Os identificadores estão preservados no JSON.</p></Card>}
@@ -464,8 +466,8 @@ export default function ResultCharts({
                   <Area
                     type="linear"
                     dataKey="count"
-                    stroke="#7255d2"
-                    fill="#ede7fb"
+                    stroke="#1b6f67"
+                    fill="#dcece6"
                     strokeWidth={2.5}
                     isAnimationActive={false}
                   />
@@ -474,7 +476,7 @@ export default function ResultCharts({
             </div>
             <details className="chart-data-table">
               <summary>Consultar períodos e abrir textos</summary>
-              <div className="result-table-scroll">
+              <ScrollableRegion className="result-table-scroll" label="Totais do resultado">
                 <table>
                   <thead>
                     <tr>
@@ -508,12 +510,12 @@ export default function ResultCharts({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableRegion>
             </details>
           </Card>
         )}
         {!current && counts.length>0 && <p>Todas as dimensões disponíveis estão filtradas. Consultar distribuição: {counts.map(([key])=><button key={key} onClick={()=>setDimension(key)}>{names[key]||key}</button>)}</p>}
-        {data.time_breakdown?.length>0&&<Card wide id="time-breakdown" title="Série temporal por grupo" caption="Percentuais usam todos os documentos do período. Categorias podem se sobrepor."><TimeBreakdown data={data}/></Card>}
+        {data.time_breakdown?.length>0&&<Card wide id="time-breakdown" title="Série temporal por grupo" caption="Percentuais usam todos os documentos do período. Categorias podem se sobrepor."><TimeBreakdown data={data} showMissing={showMissing}/></Card>}
         {current && (
           <Card
             id="distribution"
@@ -522,6 +524,7 @@ export default function ResultCharts({
           >
             <div
               className="dimension-tabs"
+              role="group"
               aria-label="Dimensão da distribuição"
             >
               {counts.map(([key]) => (
@@ -625,57 +628,7 @@ export default function ResultCharts({
               title="Diagnóstico dos tópicos"
               caption="Validação de sobreposição e qualidade temática"
             >
-              <div className="topic-diagnostics">
-                <div className="diagnostic-row">
-                  <strong>Tópicos regulares:</strong>
-                  <span>{data.topic_diagnostics.regular_topics}</span>
-                </div>
-                <div className="diagnostic-row">
-                  <strong>Documentos em outliers:</strong>
-                  <span>
-                    {data.topic_diagnostics.outlier_documents} (
-                    {(data.topic_diagnostics.outlier_fraction * 100).toFixed(
-                      1
-                    )}%
-                  )
-                  </span>
-                </div>
-                <div className="diagnostic-row">
-                  <strong>Tópicos pequenos (&lt;5 docs):</strong>
-                  <span>
-                    {data.topic_diagnostics.small_topics.join(", ") || "Nenhum"}
-                  </span>
-                </div>
-                {data.topic_diagnostics.overlap_candidates.length > 0 && (
-                  <>
-                    <div className="diagnostic-row warning">
-                      <strong>⚠️ Tópicos com sobreposição (Jaccard ≥ 0,25):</strong>
-                      <span>
-                        Considere reduzir o número de tópicos ou mesclar os
-                        sobrepostos.
-                      </span>
-                    </div>
-                    {data.topic_diagnostics.overlap_candidates.map(
-                      (oc: any, i: number) => (
-                        <div key={i} className="overlap-pair">
-                          <strong>Tópico {Number(oc.left)+1}</strong> ×{" "}
-                          <strong>Tópico {Number(oc.right)+1}</strong>
-                          <span> Jaccard {oc.jaccard}</span>
-                          <span className="shared-terms">
-                            Compartilham: {oc.shared_terms.join(", ")}
-                          </span>
-                        </div>
-                      )
-                    )}
-                  </>
-                )}
-                {!data.topic_diagnostics.overlap_candidates.length && (
-                  <div className="diagnostic-row ok">
-                    <strong>✓ Nenhuma sobreposição significativa detectada</strong>
-                    <span>Os tópicos são bem distintos.</span>
-                  </div>
-                )}
-              </div>
+              <TopicDiagnostics quality={data.topic_diagnostics}/>
             </Card>
           )}
           </>
@@ -842,12 +795,11 @@ export default function ResultCharts({
           </Card>
         )}
       </div>
+      <aside className="scientific-note" aria-label="Limite de interpretação">Contagens e associações não estabelecem causalidade.</aside>
       {!!data.notes?.length && (
         <details className="method-notes">
           <summary>Notas de interpretação e limites</summary>
-          {data.notes.map((note: string, i: number) => (
-            <p key={i}>{note}</p>
-          ))}
+          <ul>{data.notes.map((note: string, i: number) => <li key={i}>{note}</li>)}</ul>
         </details>
       )}
     </>

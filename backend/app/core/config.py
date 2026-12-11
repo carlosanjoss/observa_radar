@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = []
     # Zero disables the document-count cap; positive values remain optional.
     max_corpus_documents: int = 0
+    wordfish_sparse_r_library: str = ''
     max_descriptive_documents: int = 0
     corpus_batch_size: int = 2000
     sentiment_provider: str = ''

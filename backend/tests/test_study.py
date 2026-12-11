@@ -39,3 +39,48 @@ def test_snapshot_documents_sort_by_model_score_and_random_stably(client):
     assert [row['id'] for row in descending['items']]==['b','a','c']
     assert [row['id'] for row in ascending['items']]==['a','b','c']
     assert random_first['items']==random_again['items']
+
+def test_snapshot_score_order_with_ties_nulls_and_invalid_floats_across_pages(client):
+    web,db=client
+    run=setup_run(db)
+    rows = [
+        {'id':'z','hate_probability':None}, {'id':'e','hate_probability':0.4},
+        {'id':'d','hate_probability':'NaN','layer3':'N2'}, {'id':'b','hate_probability':0.4},
+        {'id':'c','hate_probability':'Infinity'}, {'id':'a','hate_probability':0.0},
+    ]
+    snapshot=snapshots.capture(db,run,[rows[:3],rows[3:]],lambda *_:None)
+    original_hash=snapshot.sha256
+    login(web)
+    pages=[web.get('/api/analyses/snap/documents',params={'order':'score_asc','page':p,'page_size':2}) for p in (1,2,3)]
+    for page in pages:
+        assert page.status_code == 200
+        assert page.json()['total'] == len(rows)
+        assert page.json()['snapshot_id'] == run.id
+    rendered=[item for page in pages for item in page.json()['items']]
+    assert [(row['id'],row['hate_probability']) for row in rendered] == [('a',0),('b',.4),('e',.4),('c',None),('d',None),('z',None)]
+    selection=web.get('/api/analyses/snap/documents',params={'dimension':'layer3','value':'N2','order':'score_asc'})
+    assert selection.status_code == 200 and [row['id'] for row in selection.json()['items']] == ['d']
+    assert snapshot.sha256 == original_hash
+    assert [row['id'] for row in snapshots.documents(db,run,1,6)['items']] == [row['id'] for row in rows]
+
+
+def test_wordfish_preview_truncates_whole_words_and_masks_accounts():
+    from app.analyses.units import text_preview
+    assert text_preview('primeiro segundo terceiro',14) == 'primeiro…'
+    assert text_preview('um @perfil',20) == 'um [perfil oculto]'
+    assert text_preview('x'*301) == 'Prévia abreviada por conter um termo muito longo.'
+
+def test_wordfish_unit_picker_prefers_the_preserved_corpus(client,monkeypatch):
+    web,db=client
+    run=setup_run(db)
+    snapshots.capture(db,run,[[{'id':'1','text':'Texto preservado @perfil','platform':'qa'}, {'id':'2','text':'Outro texto'}]],lambda *_:None)
+    def unexpected_source(*args):
+        raise AssertionError('Consultou uma fonte mutável')
+    monkeypatch.setattr('app.datasets.routes.DatasetAdapter',unexpected_source)
+    login(web)
+    response=web.post('/api/corpus/units',json={
+        'dataset_id':run.dataset_id,'source_analysis_id':run.id,'search':'preservado',
+    })
+    assert response.status_code == 200
+    assert response.json()['items'][0]['text'] == 'Texto preservado [perfil oculto]'
+    assert [item['id'] for item in response.json()['items']] == ['1']

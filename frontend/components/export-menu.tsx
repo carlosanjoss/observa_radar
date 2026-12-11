@@ -1,4 +1,5 @@
 "use client";
+import { ScrollableRegion } from "./scrollable-region";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
@@ -331,7 +332,9 @@ export default function ExportMenu({
               ))}
             {format === "md" && (
               <>
-                <pre>{mdPreview}</pre>
+                <ScrollableRegion className="export-text-scroll" label="Texto da prévia Markdown">
+                  <pre>{mdPreview}</pre>
+                </ScrollableRegion>
                 <small>
                   Prévia dos primeiros 4.500 caracteres. O arquivo inclui até
                   200 linhas por tabela.
@@ -344,7 +347,7 @@ export default function ExportMenu({
                   {selectedTable.rows.length} linhas serão exportadas. Prévia de
                   até 5 linhas:
                 </p>
-                <div className="result-table-scroll">
+                <ScrollableRegion className="result-table-scroll" label="Prévia dos dados CSV">
                   <table>
                     <thead>
                       <tr>
@@ -367,7 +370,7 @@ export default function ExportMenu({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollableRegion>
               </>
             )}
             {format === "json" && (

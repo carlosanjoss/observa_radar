@@ -1,4 +1,5 @@
 "use client";
+import { ScrollableRegion } from "./scrollable-region";
 import {
   useEffect,
   useState,
@@ -307,7 +308,7 @@ export function DataTable({ rows }: { rows: any[] }) {
     ...present.filter((k) => !priority.includes(k)),
   ].slice(0, 9);
   return (
-    <div className="table-scroll">
+    <ScrollableRegion className="table-scroll" label="Dados da tabela">
       <table>
         <thead>
           <tr>
@@ -353,7 +354,7 @@ export function DataTable({ rows }: { rows: any[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollableRegion>
   );
 }
 
