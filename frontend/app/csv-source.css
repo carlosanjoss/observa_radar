@@ -1,5 +1,7 @@
 .csv-source {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0.75rem;
   margin-block: 1rem;
 }
@@ -16,6 +18,7 @@
 
 .csv-fields label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   min-width: 0;
 }
@@ -23,15 +26,68 @@
 .csv-fields input, .csv-fields select {
   width: 100%;
   min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.csv-source details, .csv-fields {
+  min-width: 0;
+}
+
+.csv-sample-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  margin-block: .5rem;
+  font-size: .8125rem;
+}
+
+.csv-sample-info button {
+  color: var(--radar-teal-strong);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  cursor: pointer;
+  min-height: 2rem;
 }
 
 .csv-preview {
+  container-type: inline-size;
   overflow: auto;
   max-height: 16rem;
+  border: 1px solid var(--radar-rule);
+  border-radius: 6px;
 }
 
-.csv-preview td {
-  min-width: 8rem;
-  max-width: 24rem;
+.csv-preview table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.csv-preview :is(th, td) {
+  padding: .5rem .75rem;
+  min-width: 3rem;
+  max-width: clamp(16rem, 100cqi - 3.25rem, 23rem);
   overflow-wrap: anywhere;
+  white-space: normal;
+  vertical-align: top;
+  line-height: 1.45;
+  font-size: .8125rem;
+}
+
+.csv-preview th {
+  position: sticky;
+  top: 0;
+  background: #f5f7fa;
+}
+
+.csv-preview .csv-wide {
+  min-width: clamp(16rem, 100cqi - 3.25rem, 23rem);
+}
+
+.csv-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }

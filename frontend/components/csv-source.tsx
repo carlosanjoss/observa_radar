@@ -49,15 +49,19 @@ export function CsvSource({ onImport }: { onImport: (dataset: ImportedDataset) =
   const [file, setFile] = useState<File | null>(null);
   const [separator, setSeparator] = useState("comma");
   const [sample, setSample] = useState<Sample | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [mapping, setMapping] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
 
   const incompleteEdge = (mapping.source_id === undefined) !== (mapping.target_id === undefined);
+  const wideColumns = sample?.columns.map((_, i) =>
+    sample.samples.some(row => row[i]?.length > 48));
 
   function resetPreview() {
     setSample(null);
+    setExpanded(false);
     setMapping({});
     setError("");
   }
@@ -123,11 +127,23 @@ export function CsvSource({ onImport }: { onImport: (dataset: ImportedDataset) =
         <>
           <details>
             <summary>Ver amostra do arquivo</summary>
+            <div className="csv-sample-info">
+              <span>{sample.columns.length} {sample.columns.length === 1 ? "coluna" : "colunas"} · Até 160 caracteres por célula</span>
+              {wideColumns?.some(Boolean) && (
+                <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                  {expanded ? "Compactar amostra" : "Expandir textos da amostra"}
+                </button>
+              )}
+            </div>
             <div className="csv-preview" tabIndex={0} role="region" aria-label="Amostra do CSV">
               {sample.samples.length === 0 ? <p>O início do arquivo contém o cabeçalho. Os registros serão lidos na importação.</p> : <table>
-                <thead><tr>{sample.columns.map((name) => <th scope="col" key={name}>{name}</th>)}</tr></thead>
+                <thead><tr>{sample.columns.map((name, index) => (
+                  <th scope="col" key={name} className={wideColumns?.[index] ? "csv-wide" : undefined}>{name}</th>
+                ))}</tr></thead>
                 <tbody>{sample.samples.map((row, rowIndex) => (
-                  <tr key={rowIndex}>{row.map((value, index) => <td key={index}>{value}</td>)}</tr>
+                  <tr key={rowIndex}>{row.map((value, index) => (
+                    <td key={index}><span className={!expanded && wideColumns?.[index] ? "csv-clamp" : undefined}>{value}</span></td>
+                  ))}</tr>
                 ))}</tbody>
               </table>}
             </div>

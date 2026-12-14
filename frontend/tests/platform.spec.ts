@@ -74,6 +74,84 @@ async function authenticated(page: any, admin = false) {
     await route.fulfill({ json: body });
   });
 }
+for (const width of [1440, 390]) {
+  test(`CSV largo mantém amostra e seletores no painel a ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 940 });
+    await authenticated(page);
+    const columns = ["id", "texto", "plataforma", "data_publicacao", "classificacao",
+      ...Array.from({ length: 25 }, (_, i) => `resultado_modelo_${i}`), "campo_" + "longo_".repeat(14)];
+    const rows = Array.from({ length: 2000 }, (_, i) => [
+      String(i + 1), "Texto sintético sobre a pesquisa e os resultados da análise. ".repeat(10),
+      "exemplo", "2026-10-01", "categoria", ...columns.slice(5).map(() => "0.78"),
+    ]);
+    const file = Buffer.from([columns, ...rows].map(row => row.join(",")).join("\n"));
+    let imported: Buffer | null = null;
+    let mapping;
+    await page.route("**/api/datasets/csv?*", async route => {
+      const request = route.request();
+      expect(new URL(request.url()).searchParams.get("separator")).toBe("comma");
+      const header = request.headers()["x-csv-mapping"];
+      if (header) {
+        imported = request.postDataBuffer();
+        mapping = JSON.parse(header);
+        return route.fulfill({ json: { dataset: { id: "csv-test", display_name: "CSV de teste" } } });
+      }
+      const [names, ...records] = request.postData()!.split("\n", 4);
+      return route.fulfill({ json: { columns: names.split(","),
+        samples: records.map(row => row.split(",").map(cell => cell.slice(0, 160))) } });
+    });
+    await page.goto("/analyses/new");
+    await page.getByRole("button", { name: "Anexar CSV" }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "amostra_bert_2000_modelo.csv", mimeType: "text/csv", buffer: file,
+    });
+    await page.getByRole("button", { name: "Ler colunas" }).click();
+    const controls = page.locator(".csv-fields").last().locator("select");
+    await expect(controls).toHaveCount(13);
+    const bounds = () => controls.evaluateAll(items => items.map(el => {
+      const { left, right } = el.getBoundingClientRect();
+      return [left, right];
+    }));
+    const closed = await bounds();
+    await page.getByText("Ver amostra do arquivo").click();
+    const preview = page.getByRole("region", { name: "Amostra do CSV" });
+    await expect(preview.locator("tbody tr")).toHaveCount(3);
+    if (process.env.CSV_SCREENSHOT) {
+      await page.locator(".csv-source").evaluate(el => el.scrollIntoView());
+      await page.screenshot({ path: `../artifacts/csv/${process.env.CSV_SCREENSHOT}-${width}.png` });
+    }
+    expect(await bounds()).toEqual(closed);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await preview.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    const textCell = preview.locator("tbody tr").first().locator("td").nth(1);
+    expect((await textCell.boundingBox())!.width).toBeGreaterThan(240);
+    const compactHeight = (await textCell.boundingBox())!.height;
+    expect(compactHeight).toBeLessThan(90);
+    await page.getByRole("button", { name: "Expandir textos da amostra" }).click();
+    await expect(textCell).toHaveText(rows[0][1].slice(0, 160));
+    expect((await textCell.boundingBox())!.height).toBeGreaterThan(compactHeight);
+    expect((await preview.boundingBox())!.height).toBeLessThanOrEqual(256);
+    await preview.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await expect(preview.locator("th").last()).toBeInViewport();
+    await page.getByRole("button", { name: "Compactar amostra" }).click();
+    expect(await bounds()).toEqual(closed);
+    for (const select of await controls.all()) {
+      await expect(select).toHaveValue("");
+      await expect(select.locator("option")).toHaveCount(columns.length + 1);
+    }
+    await controls.first().selectOption({ label: "texto" });
+    await controls.nth(2).selectOption({ label: "plataforma" });
+    await controls.last().selectOption("30");
+    await controls.last().selectOption("");
+    await page.getByRole("button", { name: "Importar e usar na análise" }).click();
+    await expect(page.getByLabel("Dataset", { exact: true })).toHaveValue("csv-test");
+    expect(mapping).toEqual({ text: 1, platform: 2 });
+    expect(imported !== null && file.equals(imported)).toBe(true);
+    await page.getByRole("button", { name: "Próximo", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Rede de interação social/ })).toBeVisible();
+  });
+}
+
 test("login mostra erro e não autentica sem sessão", async ({ page }) => {
   await page.route("**/api/**", (r) =>
     r.fulfill({ status: 401, json: { detail: "E-mail ou senha inválidos." } }),
