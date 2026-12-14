@@ -131,6 +131,7 @@ for (const width of [1440, 390]) {
     await expect(textCell).toHaveText(rows[0][1].slice(0, 160));
     expect((await textCell.boundingBox())!.height).toBeGreaterThan(compactHeight);
     expect((await preview.boundingBox())!.height).toBeLessThanOrEqual(256);
+    await preview.scrollIntoViewIfNeeded();
     await preview.evaluate(el => { el.scrollLeft = el.scrollWidth; });
     await expect(preview.locator("th").last()).toBeInViewport();
     await page.getByRole("button", { name: "Compactar amostra" }).click();
