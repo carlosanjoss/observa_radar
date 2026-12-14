@@ -1,24 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "@/lib/api";
 import { Button } from "./ui/button";
 
-const fields = [
-  ["text", "Texto"],
-  ["created_at", "Data de publicação"],
-  ["platform", "Plataforma"],
-  ["author", "Autor"],
-  ["collection", "Coleta"],
-  ["layer1", "Classificação (Camada 1)"],
-  ["human_layer1", "Rótulo humano (Camada 1)"],
-  ["model_version", "Versão do modelo"],
-  ["layer2", "Categoria (Camada 2)"],
-  ["layer3", "Camada 3"],
-  ["layer4", "Camada 4"],
-  ["source_id", "Origem da interação"],
-  ["target_id", "Destino da interação"],
-];
+const fieldGroups = [
+  {
+    title: "Conteúdo e metadados",
+    fields: [
+      ["text", "Texto", "Conteúdo da publicação ou do comentário que será analisado."],
+      ["created_at", "Data de publicação", "Quando o conteúdo foi publicado, como 31/10/2026."],
+      ["platform", "Plataforma", "Rede ou serviço de origem, como YouTube ou Telegram."],
+      ["author", "Autor", "Nome ou identificador de quem publicou, como usuario_42."],
+      ["collection", "Coleta", "Nome ou código que agrupa registros da mesma coleta, como lote_01."],
+    ],
+  },
+  {
+    title: "Classificação",
+    fields: [
+      ["layer1", "Classificação (Camada 1)", "Resultado do modelo para o texto, como ódio ou não ódio."],
+      ["human_layer1", "Rótulo humano (Camada 1)", "Anotação de referência feita por uma pessoa para comparar com o modelo."],
+      ["model_version", "Versão do modelo", "Identificador da versão que gerou a classificação, como BERT_v2."],
+      ["layer2", "Categoria (Camada 2)", "Tipo de ódio atribuído ao texto, como racismo ou sexismo."],
+      ["layer3", "Camada 3", "Nível de hostilidade atribuído ao texto, de N1 a N5."],
+      ["layer4", "Camada 4", "Rótulo da dimensão discursiva já atribuído ao texto, por exemplo, pela análise NLI."],
+    ],
+  },
+  {
+    title: "Interações",
+    fields: [
+      ["source_id", "Origem da interação", "Identificador de quem iniciou a interação, como o autor da resposta."],
+      ["target_id", "Destino da interação", "Identificador de quem recebeu a interação, como o autor da mensagem respondida."],
+    ],
+  },
+] as const;
 
 type Sample = { columns: string[]; samples: string[][] };
 type ImportedDataset = { id: string; display_name: string };
@@ -46,6 +61,7 @@ function importFile(query: URLSearchParams, file: File, mapping: Record<string, 
 }
 
 export function CsvSource({ onImport }: { onImport: (dataset: ImportedDataset) => void }) {
+  const prefix = useId();
   const [file, setFile] = useState<File | null>(null);
   const [separator, setSeparator] = useState("comma");
   const [sample, setSample] = useState<Sample | null>(null);
@@ -149,25 +165,40 @@ export function CsvSource({ onImport }: { onImport: (dataset: ImportedDataset) =
             </div>
           </details>
           <h4>Escolha as colunas da análise</h4>
-          <p>Selecione apenas os campos que você quer usar. Análises de texto precisam de uma coluna de texto e redes precisam de origem e destino.</p>
-          <div className="csv-fields">
-            {fields.map(([name, label]) => (
-              <label key={name}>{label}
-                <select value={mapping[name] ?? ""} disabled={busy} onChange={(event) => {
-                  const value = event.target.value;
-                  setMapping((previous) => {
-                    const next = { ...previous };
-                    if (value === "") delete next[name];
-                    else next[name] = Number(value);
-                    return next;
-                  });
-                }}>
-                  <option value="">Não usar</option>
-                  {sample.columns.map((column, index) => <option key={column} value={index}>{column}</option>)}
-                </select>
-              </label>
-            ))}
-          </div>
+          <p>
+            Deixe <strong>Não usar</strong> para ignorar um campo. Análises textuais exigem <strong>Texto</strong>.
+            Para analisar redes, selecione <strong>Origem</strong> e <strong>Destino</strong> juntos.
+            Os demais campos são opcionais conforme a análise.
+          </p>
+          {fieldGroups.map(group => (
+            <fieldset key={group.title} className="csv-group">
+              <legend>{group.title}</legend>
+              <div className="csv-fields">
+                {group.fields.map(([name, label, hint]) => (
+                  <div className="csv-field" key={name}>
+                    <label htmlFor={`${prefix}-${name}`}>{label}</label>
+                    <select id={`${prefix}-${name}`} aria-describedby={`${prefix}-${name}-hint`}
+                      value={mapping[name] ?? ""} disabled={busy} onChange={(event) => {
+                        const value = event.target.value;
+                        setMapping((previous) => {
+                          const next = { ...previous };
+                          if (value === "") delete next[name];
+                          else next[name] = Number(value);
+                          return next;
+                        });
+                      }}>
+                      <option value="">Não usar</option>
+                      {sample.columns.map((column, index) => <option key={column} value={index}>{column}</option>)}
+                    </select>
+                    <small id={`${prefix}-${name}-hint`}>{hint}</small>
+                  </div>
+                ))}
+              </div>
+              {group.fields.some(([name]) => name === "human_layer1") && mapping.human_layer1 !== undefined && (
+                <p role="status">Para avaliar o modelo, use três colunas distintas para Classificação, Rótulo humano e Versão do modelo.</p>
+              )}
+            </fieldset>
+          ))}
           {incompleteEdge && <p role="status">Para importar as interações, escolha a origem e o destino.</p>}
           <Button type="button" disabled={busy || incompleteEdge || !Object.keys(mapping).length} onClick={() => upload(true)}>Importar e usar na análise</Button>
         </>

@@ -106,8 +106,17 @@ for (const width of [1440, 390]) {
       name: "amostra_bert_2000_modelo.csv", mimeType: "text/csv", buffer: file,
     });
     await page.getByRole("button", { name: "Ler colunas" }).click();
-    const controls = page.locator(".csv-fields").last().locator("select");
+    const controls = page.locator(".csv-group select");
     await expect(controls).toHaveCount(13);
+    for (const [name, count] of [["Conteúdo e metadados", 5], ["Classificação", 6], ["Interações", 2]] as const) {
+      await expect(page.getByRole("group", { name, exact: true }).getByRole("combobox")).toHaveCount(count);
+    }
+    await expect(page.getByLabel("Classificação (Camada 1)", { exact: true })).toHaveAccessibleDescription(/modelo/);
+    const human = page.getByLabel("Rótulo humano (Camada 1)", { exact: true });
+    await expect(human).toHaveAccessibleDescription(/referência/);
+    await human.selectOption("4");
+    await expect(page.getByText(/use três colunas distintas/)).toBeVisible();
+    await human.selectOption("");
     const bounds = () => controls.evaluateAll(items => items.map(el => {
       const { left, right } = el.getBoundingClientRect();
       return [left, right];
@@ -119,6 +128,7 @@ for (const width of [1440, 390]) {
     if (process.env.CSV_SCREENSHOT) {
       await page.locator(".csv-source").evaluate(el => el.scrollIntoView());
       await page.screenshot({ path: `../artifacts/csv/${process.env.CSV_SCREENSHOT}-${width}.png` });
+      await page.locator(".csv-source").screenshot({ path: `../artifacts/csv/${process.env.CSV_SCREENSHOT}-campos-${width}.png` });
     }
     expect(await bounds()).toEqual(closed);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -137,12 +147,15 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Compactar amostra" }).click();
     expect(await bounds()).toEqual(closed);
     for (const select of await controls.all()) {
+      await expect(select).toHaveAccessibleName(/\S/);
+      await expect(select).toHaveAccessibleDescription(/\S/);
       await expect(select).toHaveValue("");
       await expect(select.locator("option")).toHaveCount(columns.length + 1);
     }
     await controls.first().selectOption({ label: "texto" });
     await controls.nth(2).selectOption({ label: "plataforma" });
     await controls.last().selectOption("30");
+    await expect(page.getByRole("button", { name: "Importar e usar na análise" })).toBeDisabled();
     await controls.last().selectOption("");
     await page.getByRole("button", { name: "Importar e usar na análise" }).click();
     await expect(page.getByLabel("Dataset", { exact: true })).toHaveValue("csv-test");
