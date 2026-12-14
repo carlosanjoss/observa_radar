@@ -14,6 +14,31 @@ CONFIG={
 ELECTION_PERIOD={'id':'eleitoral_2026','label':'Período eleitoral de 2026','start_date':'2026-09-30','end_date':'2026-10-31'}
 ELECTION_FIELDS={'id':'bert_row_id','text':'text_normalized','text_normalized':'text_normalized','platform':'platform','created_at':'published_at','author':'author','url':'url','kind':'kind','native_source_id':'source_id','external_id':'external_id','post_external_id':'post_external_id','parent_external_id':'parent_external_id','layer1':'binary_label','layer2':'multilabel_labels','hate_probability':'hate_probability'}
 
+def election_config_with_nli(config):
+    # The NLI pipeline stores BERT.original_id in NLI.source_id.
+    config = dict(config)
+    multiple = config.get('classification_joins') is not None
+    joins = list(config['classification_joins']) if multiple else (
+        [config['classification_join']] if config.get('classification_join') else [])
+    for index, join in enumerate(joins):
+        if (join.get('schema', 'public') == 'public'
+                and join['table'] == 'periodo_eleicoes_1_turno_nli'
+                and join['target_key'] == 'source_id'):
+            joins[index] = dict(join, source_key='original_id')
+            break
+    else:
+        if 'layer3' in config['fields'] or any('layer3' in j['fields'] for j in joins):
+            return config
+        joins.append({'schema': 'public', 'table': 'periodo_eleicoes_1_turno_nli',
+                      'source_key': 'original_id', 'target_key': 'source_id',
+                      'fields': {'layer3': 'layer3_label'}})
+    if multiple or len(joins) > 1:
+        config['classification_joins'] = joins
+        config.pop('classification_join', None)
+    else:
+        config['classification_join'] = joins[0]
+    return config
+
 def register(db,user_id=None):
     inspector=inspect(source_engine())
     fks=inspector.get_foreign_keys('analise_bert_full','public')
@@ -34,6 +59,8 @@ def register(db,user_id=None):
     election_config['study_periods']=[ELECTION_PERIOD]
     election_config['default_filters']={'start_date':ELECTION_PERIOD['start_date'],'end_date':ELECTION_PERIOD['end_date']}
     election_config['date_timezone']='America/Sao_Paulo'
+    if inspector.has_table('periodo_eleicoes_1_turno_nli', schema='public'):
+        election_config = election_config_with_nli(election_config)
     election.display_name='Eleições 2026'
     election.adapter_config=election_config
     election.is_active=True
