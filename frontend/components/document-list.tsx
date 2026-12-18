@@ -4,7 +4,14 @@ import { FileText, ChevronDown, ChevronUp } from "lucide-react";
 import { Empty, date } from "./shared";
 import {researchLabel} from "@/lib/research-labels";
 
-function Document({ row }: { row: any }) {
+type MarkProps={marks?:string[];onMark?:(id:string)=>void;disabled?:boolean};
+function highlighted(text:string,hits:string[]){
+  const terms=[...new Set(hits.filter(Boolean))].sort((a,b)=>b.length-a.length);
+  if(!terms.length)return text;
+  const pattern=terms.map(t=>t.replace(/[.*+?^\${}()|[\]\\]/g,"\\$&")).join("|");
+  return text.split(new RegExp("(?<![\\p{L}\\p{N}])("+pattern+")(?![\\p{L}\\p{N}])","gu")).map((part,i)=>i%2?<mark key={i}>{part}</mark>:part);
+}
+function Document({row,marks,onMark,disabled}:{row:any}&MarkProps){
   const [expanded, setExpanded] = useState(false);
   const text = String(row.text ?? row.text_raw ?? "");
   const long = text.length > 650;
@@ -29,12 +36,12 @@ function Document({ row }: { row: any }) {
         <small>#{row.id}</small>
       </header>
       <p className="document-text">
-        {text
-          ? expanded || !long
-            ? text
-            : text.slice(0, 650) + "…"
-          : "Texto não disponível na fonte."}
+        {text?highlighted(expanded||!long?text:text.slice(0,650)+"…",row.highlights||[]):"Texto não disponível na fonte."}
       </p>
+      {row.dictionaries&&<p>{row.dictionaries.join(", ")} · {row.groups.map((g:string)=>g.split(" × ").map(researchLabel).join(" × ")).join(", ")}</p>}
+      {row.hit_count!=null&&<small>{row.hit_count} ocorrência(s)</small>}
+      {"topic_score" in row&&<p>Peso do tópico · {row.topic_score==null?"Indisponível":Number(row.topic_score).toLocaleString("pt-BR",{maximumFractionDigits:4})}</p>}
+      {onMark&&<label><input type="checkbox" checked={marks?.includes(String(row.id))||false} disabled={disabled} onChange={()=>onMark(String(row.id))}/> Marcar para leitura qualitativa</label>}
       {long && (
         <button
           className="document-expand"
@@ -52,17 +59,17 @@ function Document({ row }: { row: any }) {
           {categories.map((c: any) => (
             <span key={String(c)}>{researchLabel(c)}</span>
           ))}
-          {row.hate_probability!=null&&Number.isFinite(Number(row.hate_probability))&&<span>Probabilidade de ódio atribuída pelo modelo: {(Number(row.hate_probability)*100).toFixed(1)}%</span>}
+          {row.hate_probability!=null&&Number.isFinite(Number(row.hate_probability))&&<span>Chance de ser ódio estimada pelo modelo: {(Number(row.hate_probability)*100).toFixed(1)}%</span>}
         </div>
       )}
     </article>
   );
 }
-export default function DocumentList({ rows }: { rows: any[] }) {
+export default function DocumentList({ rows,...props }: { rows: any[] }&MarkProps) {
   return rows.length ? (
     <div className="document-list">
       {rows.map((row, i) => (
-        <Document key={row.id || i} row={row} />
+        <Document key={row.id || i} row={row} {...props} />
       ))}
     </div>
   ) : (

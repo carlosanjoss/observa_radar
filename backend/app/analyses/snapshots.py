@@ -42,7 +42,7 @@ def capture(db,run,source_batches,checkpoint):
     snapshot.document_count=count;snapshot.sha256=digest.hexdigest();snapshot.ready=True;db.commit()
     return snapshot
 
-def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='source'):
+def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='source',review=None, platform='',category='',scores=None):
     identifier=snapshot_id(db,run)
     if not identifier:return None
     from .descriptive import local_day
@@ -73,6 +73,18 @@ def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='sour
                     values = values if isinstance(values, list) else [values]
                     if seek not in [str(v).casefold() for v in values]:
                         continue
+                if platform and row.get('platform') != platform:
+                    continue
+                labels = row.get('layer2') or []
+                if category and category not in (labels if isinstance(labels,list) else [labels]):
+                    continue
+                if review:
+                    info = review(row)
+                    if info is None:
+                        continue
+                    row = {**row, '_reading': info}
+                if scores is not None:
+                    row = {**row, '_reading': {'topic_score':scores.get(str(row['id']))}}
                 total += 1
                 yield total - 1, row
 
@@ -82,6 +94,11 @@ def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='sour
         if order == 'random':
             digest = hashlib.sha256((identifier + ':' + key).encode()).hexdigest()
             return False, digest, key, ordinal
+        if order == 'hits':
+            return False, -row.get('_reading',{}).get('hit_count',0), key, ordinal
+        if scores is not None:
+            score = scores.get(key)
+            return score is None, -(score or 0), key, ordinal
         probability = public_probability(row.get('hate_probability'))
         score = 0 if probability is None else -probability if order == 'score_desc' else probability
         return probability is None, score, key, ordinal
@@ -106,5 +123,6 @@ def documents(db,run,page,page_size,dimension=None,value='',ids=None,order='sour
         finally:
             temporary.close()
 
-    return {'total': total, 'items': [public_document(row) for row in items],
+    from .reading import display
+    return {'total': total, 'items': [display(row) for row in items],
             'page': page, 'source': 'snapshot', 'snapshot_id': identifier}

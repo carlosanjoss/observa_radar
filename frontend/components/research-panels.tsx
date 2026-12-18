@@ -20,12 +20,30 @@ export function CrossTable({data}:{data:any}) {
     cols.set(cell.column,(cols.get(cell.column)||0)+cell.count);
   }
   const [d1,d2]=data.cross_dimensions;
-  const percent=(n:number,d:number)=>d?formatNumber(100*n/d)+"%":"—";
+  const [mode,setMode]=useState("count");
+  const [sort,setSort]=useState({key:"total",dir:-1});
   const total=[...cols.values()].reduce((a,b)=>a+b,0);
-  return <ScrollableRegion className="result-table-scroll" label="Cruzamento de dimensões"><table><caption>{dimensionNames[d1]} × {dimensionNames[d2]}. Cada célula mostra a contagem e a porcentagem das atribuições da linha. Um documento pode contribuir em mais de uma célula.</caption>
-    <thead><tr><th>{dimensionNames[d1]}</th>{[...cols.keys()].map(c=><th key={c}>{researchLabel(c)}</th>)}<th>Total de atribuições</th><th>% do total de atribuições</th></tr></thead>
-    <tbody>{[...matrix].map(([k,row])=>{const sum=[...row.values()].reduce((a,b)=>a+b,0);return <tr key={k}><th>{researchLabel(k)}</th>{[...cols.keys()].map(c=><td key={c}>{formatNumber(row.get(c)||0)} ({percent(row.get(c)||0,sum)})</td>)}<td>{formatNumber(sum)}</td><td>{percent(sum,total)}</td></tr>})}</tbody>
-    <tfoot><tr><th>Total</th>{[...cols].map(([k,n])=><td key={k}>{formatNumber(n)}</td>)}<td>{formatNumber(total)}</td><td>{percent(total,total)}</td></tr></tfoot></table></ScrollableRegion>
+  const sum=(row:Map<string,number>)=>[...row.values()].reduce((a,b)=>a+b,0);
+  const share=(n:number,base:number)=>base?n/base:0;
+  const format=(value:number)=>mode==="count"?formatNumber(value):(value*100).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+"%";
+  const keys=[...cols.keys()].sort((a,b)=>cols.get(b)!-cols.get(a)!);
+  const cell=(row:Map<string,number>,key:string)=>{
+    const n=key==="total"?sum(row):row.get(key)||0;
+    return mode==="count"?n:share(n,mode==="row"?sum(row):mode==="column"&&key!=="total"?cols.get(key)!:total);
+  };
+  const ordered=[...matrix].sort(([k,a],[l,b])=>sort.dir*(sort.key==="name"?researchLabel(k).localeCompare(researchLabel(l),"pt-BR"):cell(a,sort.key)-cell(b,sort.key))||k.localeCompare(l));
+  const header=(k:string,label:string)=><th key={k} scope="col" aria-sort={sort.key===k?(sort.dir===1?"ascending":"descending"):"none"}><button onClick={()=>setSort({key:k,dir:sort.key===k?-sort.dir:k==="name"?1:-1})}>{label} {sort.key===k?(sort.dir===1?"↑":"↓"):"↕"}</button></th>;
+  const max=Math.max(1,...data.contingency.map((v:any)=>v.count));
+  return <><label>Mostrar valores <select value={mode} onChange={e=>setMode(e.target.value)}>
+    <option value="count">Contagem</option><option value="row">% por linha</option><option value="column">% por coluna</option><option value="all">% do total</option>
+  </select></label>
+  <ScrollableRegion className="result-table-scroll" label="Cruzamento de dimensões"><table className="matrix"><caption>{dimensionNames[d1]} × {dimensionNames[d2]}. As porcentagens usam atribuições. Um texto pode contribuir em várias células.</caption>
+    <thead><tr>{header("name",dimensionNames[d1])}{keys.map(k=>header(k,researchLabel(k)))}{header("total","Total de atribuições")}</tr></thead>
+    <tbody>{ordered.map(([k,row])=><tr key={k}><th scope="row">{researchLabel(k)}</th>{keys.map(c=>{
+      const n=cell(row,c);
+      return <td key={c} style={{backgroundColor:"rgba(15,134,119,"+(.48*(mode==="count"?n/max:n))+")"}}>{format(n)}</td>
+    })}<td>{format(cell(row,"total"))}</td></tr>)}</tbody>
+    <tfoot><tr><th>Total</th>{keys.map(k=><td key={k}>{format(cell(cols,k))}</td>)}<td>{format(cell(cols,"total"))}</td></tr></tfoot></table></ScrollableRegion></>
 }
 
 export function TimeBreakdown({data, showMissing}:{data:any;showMissing:boolean}) {
@@ -69,8 +87,8 @@ export function TimeBreakdown({data, showMissing}:{data:any;showMissing:boolean}
       <>
         <div className="series-plot" data-visible-max={maximum} role="group" aria-label="Gráfico da série temporal por grupo">
           <ResponsiveContainer><LineChart data={points} margin={{top:12,right:18,bottom:16,left:4}}>
-            <XAxis dataKey="period" minTickGap={24} tickMargin={10}/>
-            <YAxis domain={[0,Math.max(1,maximum)]} allowDataOverflow allowDecimals={percent} tickFormatter={value=>formatNumber(value)+(percent?"%":"")} width={68}/>
+            <XAxis label={{value:"Período",position:"insideBottom",offset:-12}} dataKey="period" minTickGap={24} tickMargin={10}/>
+            <YAxis label={{value:percent?"Textos (%)":"Documentos",angle:-90,position:"insideLeft"}} domain={[0,Math.max(1,maximum)]} allowDataOverflow allowDecimals={percent} tickFormatter={value=>formatNumber(value)+(percent?"%":"")} width={68}/>
             <Tooltip formatter={(value:any)=>formatNumber(Number(value))+(percent?"%":"")} />
             {labels.map((label,index)=><Line key={label} dataKey={"v"+index} name={researchLabel(label)} dot={points.length===1} activeDot={{r:4}} stroke={colors[index%colors.length]} strokeDasharray={strokes[index%strokes.length]} strokeWidth={2} isAnimationActive={false}/>)}
           </LineChart></ResponsiveContainer>
@@ -87,25 +105,44 @@ export function TimeBreakdown({data, showMissing}:{data:any;showMissing:boolean}
 }
 
 export function Occurrences({data}:{data:any}) {
-  const [page,setPage]=useState(1),[platform,setPlatform]=useState(""),[order,setOrder]=useState("source");
+  const [page,setPage]=useState(1),[platform,setPlatform]=useState(""),[order,setOrder]=useState("right");
   const [result,setResult]=useState<any>(null),[error,setError]=useState("");
+  const [filters,setFilters]=useState({term:"",category:"",start:"",end:""});
+  const [opened,setOpened]=useState<any>(null);
+  const open=async(row:any)=>{
+    setOpened({loading:true});
+    try {
+      const response=await api("/analyses/"+data.analysis_id+"/documents?document_id="+encodeURIComponent(row.document_id));
+      setOpened(response.items[0]||{error:"Texto indisponível."});
+    } catch(e:any){setOpened({error:e.message})}
+  };
   const indexed=!!data.indexed_occurrences;
   useEffect(()=>{
     let active=true;
     setResult(null);setError("");
     if(indexed){
-      const query=new URLSearchParams({page:String(page),page_size:"20",platform,order});
+      const query=new URLSearchParams({page:String(page),page_size:"20",platform,order,...filters});
       api("/analyses/"+data.analysis_id+"/occurrences?"+query).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e.message)});
     }
     return ()=>{active=false};
-  },[data.analysis_id,indexed,page,order,platform]);
+  },[data.analysis_id,indexed,page,order,platform,filters]);
   const options=Array.from(new Set<string>([...(data.platforms||[]),...(data.examples||[]).map((x:any)=>x.platform)].filter(Boolean)));
   const rows=indexed?(result?.items||[]):(data.examples||[]).slice((page-1)*20,page*20);
   const total=indexed?(result?.total??0):(data.examples||[]).length;
   return <><p>Cada linha mostra uma ocorrência com até {data.window} palavras de cada lado.</p>
     {indexed?<div className="inline"><label>Plataforma <select value={platform} onChange={e=>{setPlatform(e.target.value);setPage(1)}}><option value="">Todas</option>{options.map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Ordenar por <select value={order} onChange={e=>{setOrder(e.target.value);setPage(1)}}>{Object.entries({source:"Documento",platform:"Plataforma",date:"Data",left:"Vizinho esquerdo",right:"Vizinho direito"}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>:<p>Execução anterior: exemplos preservados. Reconfigure para pesquisar todas as ocorrências.</p>}
+    <label>Ordenar por <select value={order} onChange={e=>{setOrder(e.target.value);setPage(1)}}>{Object.entries({right:"Palavra à direita",left:"Palavra à esquerda",platform:"Plataforma",date:"Data",random:"Aleatória"}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+    {(["term","category","start","end"] as const).map(key=>{
+      const change=(value:string)=>{setFilters({...filters,[key]:value});setPage(1)};
+      return <label key={key}>{{term:"Termo",category:"Tipo de preconceito",start:"De",end:"Até"}[key]}
+      {key==="term"||key==="category"?<select value={filters[key]} onChange={e=>change(e.target.value)}><option value="">Todos</option>
+      {(key==="term"?data.target_terms||[]:data.categories||[]).map((v:string)=><option key={v} value={v}>{key==="term"?v:researchLabel(v)}</option>)}</select>:<input type="date" value={filters[key]} onChange={e=>change(e.target.value)}/>}</label>})}
+    </div>:<p>Execução anterior: exemplos preservados. Reconfigure para pesquisar todas as ocorrências.</p>}
     {error?<p role="alert">{error}</p>:indexed&&!result?<p role="status">Consultando ocorrências…</p>:<><p>{rows.length?((page-1)*20+1)+"–"+((page-1)*20+rows.length):0} de {formatNumber(total)} ocorrências nesta seleção</p>
-    <ScrollableRegion className="result-table-scroll" label="Ocorrências no corpus"><table><thead><tr>{["Contexto esquerdo","Termo","Contexto direito","Plataforma","Data"].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{rows.map((r:any,i:number)=><tr key={i}><td style={{textAlign:"right"}}>{r.left}</td><th>{r.term}</th><td>{r.right}</td><td>{r.platform||"—"}</td><td>{r.created_at?new Date(r.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—"}</td></tr>)}</tbody></table></ScrollableRegion>
+    <ScrollableRegion className="result-table-scroll" label="Ocorrências no corpus"><table><thead><tr>{["Contexto esquerdo","Termo","Contexto direito","Plataforma","Data"].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{rows.map((r:any,i:number)=><tr key={i} style={{cursor:"pointer"}} onClick={()=>open(r)}><td style={{textAlign:"right"}}>{r.left}</td><th><button className="text-button" aria-label={"Abrir texto de "+r.term}>{r.term}</button></th><td>{r.right}</td><td>{r.platform||"—"}</td><td>{r.created_at?new Date(r.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—"}</td></tr>)}</tbody></table></ScrollableRegion>
+    {opened && <dialog className="reading-drawer" aria-label="Texto completo" ref={el=>{if(el&&!el.open)el.showModal()}} onClose={()=>setOpened(null)}>
+      <button className="text-button" onClick={()=>setOpened(null)}>Fechar</button>
+      {opened.loading?"Carregando…":opened.error||<><h3>Texto completo · ID {opened.id}</h3><p>{opened.platform} · {opened.created_at?new Date(opened.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):"Sem data"}</p>
+      <p>{[opened.layer2||[]].flat().map(researchLabel).join(", ")}</p><p style={{whiteSpace:"pre-wrap"}}>{opened.text}</p></>}</dialog>}
     <div className="table-pager"><button disabled={page===1} onClick={()=>setPage(page-1)}>Anterior</button><button disabled={20*page>=total} onClick={()=>setPage(page+1)}>Ver mais ocorrências</button></div></>}</>;
 }

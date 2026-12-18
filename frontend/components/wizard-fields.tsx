@@ -15,7 +15,7 @@ export function displayDate(value: string) {
 }
 
 const titles: Record<string,string> = {
-  platform: "Plataforma", collection: "Coleta", layer1: "Camada 1 · Classificação",
+  platform: "Plataforma", collection: "Coleta", day: "Dia", platform_layer2:"Plataforma × tipo de preconceito", layer1: "Camada 1 · Classificação",
   layer2: "Camada 2 · Categoria", layer3: "Camada 3 · Hostilidade", layer4: "Camada 4 · Dimensão discursiva",
 };
 
@@ -68,8 +68,9 @@ export function DatasetDictionaryFields({params,onChange,dimensions}:{params:any
     </fieldset>)}
     <Button type="button" variant="outline" onClick={()=>{setKeys([...keys,crypto.randomUUID()]);save([...entries,{name:"",terms:[]}]);}}>Adicionar dicionário</Button>
     <Field label="Agrupar por dimensão"><select value={dimensions.includes(params.dimension)?params.dimension:""} onChange={e=>onChange({...params,dimension:e.target.value})}>
-      <option value="">Todo o recorte</option>{dimensions.map(d=><option key={d} value={d}>{titles[d]}</option>)}
+      <option value="">Todo o recorte</option>{dimensions.map(d=><option key={d} value={d}>{d==="layer2"?"Tipo de preconceito":d==="layer3"?"Hostilidade (N1 a N5)":titles[d]}</option>)}
     </select></Field>
-    <p>Use palavras inteiras ou expressões. A busca ignora maiúsculas e minúsculas e preserva os acentos.</p>
+    <p>Use palavras ou expressões. A busca ignora maiúsculas e minúsculas. Um asterisco no fim inclui variações, como mulher* para mulher e mulheres.</p>
+    <label><input type="checkbox" checked={!!params.ignore_accents} onChange={e=>onChange({...params,ignore_accents:e.target.checked})}/> Ignorar acentos</label>
   </>;
 }

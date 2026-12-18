@@ -41,6 +41,7 @@ async function mockResearcher(page: Page) {
 
 test('login e redefinição de senha atendem às regras automatizáveis A e AA', async ({ page }, testInfo) => {
   await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { detail: 'Sessão ausente' } }));
+  await page.route("**/api/access-policy",route=>route.fulfill({json:{}}));
   const checks = [];
   for (const path of ['/', '/login', '/reset-password']) {
     await page.goto(path);

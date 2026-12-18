@@ -131,9 +131,9 @@ export function Dashboard({ user, admin }: { user: User; admin: boolean }) {
           ],
           [
             Database,
-            "Datasets disponíveis",
+            "Bases de dados disponíveis",
             datasets.length,
-            "Bases autorizadas",
+            "Bases de dados autorizadas",
           ],
           [
             Activity,
@@ -197,7 +197,7 @@ export function Dashboard({ user, admin }: { user: User; admin: boolean }) {
         </section>
         <section className="panel source-overview">
           <div className="panel-title">
-            <h2>Suas bases de pesquisa</h2>
+            <h2>Suas bases de dados</h2>
             <Database size={18} />
           </div>
           {loading ? <p className="ux-loading">Consultando bases autorizadas…</p> : datasets.length ? (

@@ -62,6 +62,7 @@ import DocumentList from "./document-list";
 import { FieldTable } from "./field-table";
 import CorpusSummary, {fieldLabel,readable,parameterValue,reviewParameters} from "./corpus-summary";
 import { ResearchTools } from './projects';
+import {TopicFilters,TopicWords} from "./topic-panels";
 import TopicReview from './topic-review';
 import { loadAccountState, saveAccountState } from '@/lib/account-state';
 import type { ExploreSelection } from "./result-charts";
@@ -370,6 +371,25 @@ export function Results({ id, user }: { id: string; user: User }) {
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState("");
   const [topic, setTopic] = useState<any>(null);
+  const [topicFilters,setTopicFilters]=useState({platform:"",category:""});
+  const [marks,setMarks]=useState<string[]>([]);
+  const [marksReady,setMarksReady]=useState(false);
+  const [allTexts,setAllTexts]=useState(false);
+  const [searchText,setSearchText]=useState("");
+  const matchedOnly=!!run?.execution?.snapshot_id && ["dictionary","lexical","concordance","lda","bertopic"].includes(run?.analysis_type);
+  useEffect(()=>{
+    if(!["lda","bertopic"].includes(run?.analysis_type))return;
+    let live=true;
+    loadAccountState("reading:"+id).then(value=>{if(live){setMarks(value?.ids||[]);setMarksReady(true)}})
+      .catch(()=>{if(live)setError("Não foi possível carregar as marcações.")});
+    return ()=>{live=false};
+  },[id,run?.analysis_type]);
+  async function mark(doc:string){
+    const ids=marks.includes(doc)?marks.filter(v=>v!==doc):[...marks,doc];
+    setMarksReady(false);setMarks(ids);
+    try{await saveAccountState("reading:"+id,{ids})}
+    catch(e:any){setMarks(marks);setError(e.message)}finally{setMarksReady(true)}
+  }
   const [topicDocs, setTopicDocs] = useState<any[]>([]);
   const [topicPage, setTopicPage] = useState(1);
   const [topicTotal, setTopicTotal] = useState<number | null>(null);
@@ -417,7 +437,12 @@ export function Results({ id, user }: { id: string; user: User }) {
       page_size: "20",
     });
     if(selection?.dimension!=="topic")query.set("order",docsOrder);
-    if (selection && selection.dimension !== "topic") {
+    if(matchedOnly && !allTexts && selection?.dimension!=="topic"){
+      query.set("matches","true");
+      if(selection?.value)query.set("term",selection.value);
+      if(selection?.dictionary)query.set("dictionary",selection.dictionary);
+      if(selection?.pair)query.set("pair",selection.pair);
+    } else if (selection && selection.dimension !== "topic") {
       query.set("dimension", selection.dimension);
       query.set("value", selection.value);
     }
@@ -441,7 +466,7 @@ export function Results({ id, user }: { id: string; user: User }) {
     return () => {
       active = false;
     };
-  }, [tab, id, docsPage, selection, docsOrder, docsAttempt]);
+  }, [tab, id, docsPage, selection, docsOrder, docsAttempt,matchedOnly,allTexts]);
   useEffect(() => {
     if (!topic) return;
     let active = true;
@@ -449,7 +474,7 @@ export function Results({ id, user }: { id: string; user: User }) {
     setTopicDocs([]);
     setTopicTotal(null);
     api(
-      `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/documents?page=${topicPage}&page_size=20&order=score_desc`,
+      `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/documents?page=${topicPage}&page_size=20&order=score_desc&${new URLSearchParams(topicFilters)}`,
     )
       .then((r) => {
         if (active) {
@@ -466,24 +491,30 @@ export function Results({ id, user }: { id: string; user: User }) {
     return () => {
       active = false;
     };
-  }, [id, topic, topicPage]);
+  }, [id, topic, topicPage,topicFilters]);
   if (!run)
     return (
       <>{error ? <Notice>{error}</Notice> : <Loader2 className="spin" />}</>
     );
   const stored = result?.result || result?.data || result || {};
-  const topicName=(t:any)=>[...(run.validations||[])].filter(v=>String(v.topic_id)===String(t.id??t.topic_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]?.human_label || ((t.id??t.topic_id)===-1?"Sem tópico":"Tópico "+(Number(t.id??t.topic_id)+1));
-  const data = {...stored, analysis_id:id, applied_filters:run.filters, topics:stored.topics?.map((t:any)=>({...t,algorithmic_topic:topicName(t)}))};
+  const validation=(t:any)=>[...(run.validations||[])].filter(v=>String(v.topic_id)===String(t.id??t.topic_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0];
+  const topicName=(t:any)=>validation(t)?.human_label || (Number(t.id??t.topic_id)===-1?"Sem tópico":["Tópico "+(Number(t.id??t.topic_id)+1),(t.terms||[]).slice(0,3).map((w:any)=>w.term).join(", ")].filter(Boolean).join(" · "));
+  const data = {analysis_type:run.analysis_type,...stored, analysis_id:id, applied_filters:run.filters, topics:stored.topics?.map((t:any)=>({...t,topic_name:topicName(t),algorithmic_topic:topicName(t),interpretation:validation(t)?.human_interpretation||""}))};
   const topics = data.topics || [];
+  if(topics.length&&data.topic_crossings){
+    const names=new Map(topics.map((t:any)=>[String(t.id??t.topic_id),t.algorithmic_topic]));
+    data.topic_crossings=Object.fromEntries(Object.entries(data.topic_crossings).map(([key,rows]:[string,any])=>[key,rows.map((r:any)=>({...r,topic_name:names.get(String(r.topic_id))}))]));
+  }
   function selectTopic(t: any) {
     pendingFocus.current = "topic";
     setTopic(t);
+    setTopicFilters({platform:"",category:""});
     setTopicPage(1);
     setTopicLoading(true);
     setTopicTotal(null);
     setMessage("");
-    setLabel("");
-    setInterpretation("");
+    setLabel(validation(t)?.human_label||"");
+    setInterpretation(validation(t)?.human_interpretation||"");
   }
   return (
     <>
@@ -500,7 +531,8 @@ export function Results({ id, user }: { id: string; user: User }) {
           </p>
         </div>
         <div className="results-actions" role="group" aria-label="Ações da análise">
-          <Link className="button" href={"/analyses/new?reconfigure="+encodeURIComponent(id)}>Reconfigurar</Link>
+          <details className="analysis-menu"><summary className="button">Opções de análise</summary>
+          <div>          <Link className="button" href={"/analyses/new?reconfigure="+encodeURIComponent(id)}>Reconfigurar</Link>
           <Button
             variant="outline"
             disabled={!!pendingAction}
@@ -520,6 +552,8 @@ export function Results({ id, user }: { id: string; user: User }) {
             <RefreshCw size={15} />
             Repetir configuração original
           </Button>
+          {run.status === 'completed' && run.execution?.snapshot_id && <Link className="button" href={'/analyses/new?from='+encodeURIComponent(id)}>Fazer outra análise com este recorte</Link>}
+          </div></details>
           {run.status === "completed" && result && (
             <Button variant="outline" disabled={!viewReady || !!pendingAction} onClick={async()=>{
               if(actionLock.current)return;
@@ -536,10 +570,11 @@ export function Results({ id, user }: { id: string; user: User }) {
               onCharts={() => setTab("Visão geral")}
             />
           )}
-          {run.status === 'completed' && run.execution?.snapshot_id && <Link className="button" href={'/analyses/new?from='+encodeURIComponent(id)}>Fazer outra análise com este recorte</Link>}
+
           {run.status === 'completed' && run.execution?.snapshot_id && <Link className="button" href={'/studies/'+encodeURIComponent(id)}>Finalizar estudo</Link>}
         </div>
       </div>
+      {result&&<p className="chart-caption">Salvar visualização guarda suas opções de exibição na conta. Exportar baixa os resultados para o dispositivo.</p>}
       {error && <Notice>{error}</Notice>}
       {viewMessage && <p role="status">{viewMessage}</p>}
       <CorpusSummary run={run} />
@@ -589,7 +624,7 @@ export function Results({ id, user }: { id: string; user: User }) {
               : topics.length
                 ? formatNumber(topics.length)
                 : data.terms
-                  ? formatNumber(data.terms.length)
+                  ? formatNumber(data.dictionaries?.reduce((n:number,d:any)=>n+(d.terms||d.results||[]).length,0)??data.terms.length)
                   : methodNames[run.analysis_type] || run.analysis_type}
           </strong>
         </div>
@@ -664,7 +699,7 @@ export function Results({ id, user }: { id: string; user: User }) {
             : "panel result-panel"
         }
       >
-        {tab === 'Anotações e projeto' ? <ResearchTools id={id}/> : tab === "Configuração" ? (
+        {tab === 'Anotações e projeto' ? <><ResearchTools id={id}/>{topics.filter((t:any)=>validation(t)).map((t:any)=><blockquote key={t.id??t.topic_id}><strong>{t.algorithmic_topic}</strong><p>{t.interpretation}</p></blockquote>)}{marks.length>0&&<p>IDs marcados para leitura qualitativa: {marks.join(", ")}</p>}</> : tab === "Configuração" ? (
           <>
             <h2>Registro da execução</h2>
             <div className="configuration-grid">
@@ -713,13 +748,29 @@ export function Results({ id, user }: { id: string; user: User }) {
           </>
         ) : tab === "Textos" ? (
           <>
+            {matchedOnly&&<div className="reading-filters">
+              <label><input type="checkbox" checked={allTexts} onChange={e=>{setAllTexts(e.target.checked);setSelection(null);setDocsOrder("source");setDocsPage(1)}}/> Ver todos os textos do recorte</label>
+              {!allTexts&&run.analysis_type==="lexical"&&<form onSubmit={e=>{
+                e.preventDefault();const parts=searchText.trim().split(/[ ,;]+/).filter(Boolean);
+                setSelection(parts.length?{dimension:"lexical",value:parts[0],pair:parts[1],label:parts.join(" + ")}:null);setDocsPage(1);
+              }}><label>Palavra ou par de palavras <input value={searchText} onChange={e=>setSearchText(e.target.value)} placeholder="mulher voto"/></label>
+                <button className="button" disabled={searchText.trim().split(/[ ,;]+/).length>2}>Buscar</button>
+                <small>Para pares, vale a janela de coocorrência desta análise.</small></form>}
+              {!allTexts&&run.analysis_type==="dictionary"&&<label>Dicionário <select value={selection?.dictionary||""} onChange={e=>{
+                setDocsPage(1);setSelection(e.target.value?{dimension:"dictionary",value:"",dictionary:e.target.value,label:e.target.value}:null)}}>
+                <option value="">Todos</option>{(data.dictionaries||[data]).map((d:any)=><option key={d.dictionary_name}>{d.dictionary_name}</option>)}</select></label>}
+              {!allTexts&&["dictionary","concordance"].includes(run.analysis_type)&&<label>Termo <select value={selection?.value||""} onChange={e=>{
+                const value=e.target.value;setDocsPage(1);setSelection(value||selection?.dictionary?{dimension:run.analysis_type,dictionary:selection?.dictionary,value,label:value||selection?.dictionary||""}:null)}}>
+                <option value="">Todos</option>{Array.from(new Set<string>(data.target_terms||(data.dictionaries||[data]).filter((d:any)=>!selection?.dictionary||d.dictionary_name===selection.dictionary).flatMap((d:any)=>d.terms||[]))).map(t=><option key={t}>{t}</option>)}</select></label>}
+            </div>}
             <div className="reading-heading corpus-toolbar">
-              <div><h2 ref={docsHeading} tabIndex={-1}>Textos do corpus</h2>
+              <div><h2 ref={docsHeading} tabIndex={-1}>{matchedOnly&&!allTexts?"Textos desta análise":"Textos do corpus"}</h2>
               <span aria-live="polite">{docsError ? "Contagem indisponível" : docsLoading || docsTotal===null
                 ? "Carregando textos…" : `${formatNumber(docsTotal)} documentos · página ${docsPage}`}</span></div>
               {run.execution?.snapshot_id && selection?.dimension!=="topic"&&<label className="field">Ordenar textos
                 <select aria-label="Ordenar textos" value={docsOrder} onChange={event=>{setDocsOrder(event.target.value);setDocsPage(1);setDocsTotal(null);}}>
                   <option value="source">Ordem do corpus</option>
+                  {matchedOnly&&!allTexts&&["dictionary","concordance","lexical"].includes(run.analysis_type)&&<option value="hits">Mais ocorrências de termos</option>}
                   {(run.has_probability ?? !!data.provenance?.adapter?.fields?.hate_probability) && <>
                     <option value="score_desc">Maior probabilidade de ódio do modelo</option>
                     <option value="score_asc">Menor probabilidade de ódio do modelo</option>
@@ -753,7 +804,7 @@ export function Results({ id, user }: { id: string; user: User }) {
                   variant="outline"
                   onClick={() => {
                     pendingFocus.current = "documents";
-                    setSelection(null);
+                    setSelection(null);setSearchText('');
                     setDocsPage(1);
                   }}
                 >
@@ -768,9 +819,9 @@ export function Results({ id, user }: { id: string; user: User }) {
               </div>
             )}
             <p className="chart-caption">
-              {data.snapshot ? 'Textos do corpus preservado nesta execução. Mudanças na fonte não alteram esta consulta.' : 'Execução anterior à preservação do corpus: textos consultados na fonte atual; alterações posteriores podem mudar a contagem.'}
+              {run.execution?.snapshot_id || data.snapshot ? 'Textos do corpus preservado nesta execução. Mudanças na fonte não alteram esta consulta.' : 'Execução anterior à preservação do corpus: textos consultados na fonte atual; alterações posteriores podem mudar a contagem.'}
             </p>
-            {docs.some((item:any)=>item.hate_probability!=null)&&<p className="chart-caption">A probabilidade vem da coluna hate_probability da classificação BERT. Ela expressa a confiança do modelo para este texto; a taxa de erro exige comparação com rótulos humanos. Registros sem pontuação aparecem ao final.</p>}
+            {docs.some((item:any)=>item.hate_probability!=null)&&<p className="chart-caption">A chance de ser ódio é uma estimativa do modelo. Para medir o erro, compare com a avaliação humana.</p>}
             {docsError ? (
               <div className="inline-error" role="alert"><p>{docsError}</p><Button variant="outline" onClick={()=>setDocsAttempt(n=>n+1)}>Tentar novamente</Button></div>
             ) : docsLoading ? (
@@ -794,26 +845,27 @@ export function Results({ id, user }: { id: string; user: User }) {
                     ? `${(topic.proportion * 100).toFixed(1)}% do corpus`
                     : ""}
                 </p>
-                <h3>Palavras associadas ao tópico</h3>
-                <p>Pesos relativos dentro deste tópico.</p>{(topic.terms||[]).map((t:any)=><div key={t.term}>{t.term} <meter value={t.weight} max={Math.max(...topic.terms.map((x:any)=>x.weight),0.000001)}/> {formatNumber(t.weight)}</div>)}
+                <TopicWords key={topic.id??topic.topic_id} topic={topic} method={run.analysis_type}/>
                 <details>
                   <summary>Detalhes computacionais do tópico</summary>
                   <pre>{JSON.stringify(topic, null, 2)}</pre>
                 </details></>}
                 <h3>Textos associados</h3>
+                <p>{run.analysis_type==="lda"?"O peso indica a proporção estimada do tópico no texto.":"O peso mede a força de associação ao agrupamento original, quando registrada."}</p>
+                <TopicFilters topic={{...topic,algorithmic_topic:topicName(topic),interpretation:validation(topic)?.human_interpretation}} data={data} filters={topicFilters} marks={marks} change={v=>{setTopicFilters(v);setTopicPage(1)}}/>
                 <p role="status">
                   {topicLoading ? "Carregando textos do tópico…" : topicTotal === null ?
                     "Contagem do tópico indisponível." : `${formatNumber(topicTotal)} documentos atribuídos a este tópico. Consulte os exemplos antes de nomeá-lo.`}
                 </p>
                 {!topicLoading && topicTotal !== null && (
-                  <DocumentList rows={topicDocs} />
+                  <DocumentList rows={topicDocs} marks={marks} onMark={mark} disabled={!marksReady}/>
                 )}
                 <Pagination
                   page={topicPage}
                   setPage={setTopicPage}
                   next={!topicLoading && topicTotal !== null && topicPage * 20 < topicTotal}
                 />
-                {tab==="Validação" && <><span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
+                {<><span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
                 <h3>Interpretações registradas</h3>
                 {(run.validations || [])
                   .filter(
@@ -835,13 +887,13 @@ export function Results({ id, user }: { id: string; user: User }) {
                   Autoria: {user.name}. A interpretação será registrada
                   separadamente do resultado do modelo.
                 </p>
-                <Field label="Nome atribuído pelo pesquisador">
+                <Field label="Nome do tópico">
                   <input
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                   />
                 </Field>
-                <Field label="Interpretação e observações">
+                <Field label="Minha interpretação">
                   <textarea
                     rows={5}
                     value={interpretation}
@@ -850,7 +902,7 @@ export function Results({ id, user }: { id: string; user: User }) {
                 </Field>
                 {message && <Notice>{message}</Notice>}
                 <Button
-                  disabled={!label.trim() || topicLoading || !topicDocs.length}
+                  disabled={!label.trim() || topicLoading}
                   onClick={async () => {
                     try {
                       await post(
@@ -877,8 +929,10 @@ export function Results({ id, user }: { id: string; user: User }) {
               />
             )}
           </>
-        ) : run.status === "completed" && viewReady ? (
+        ) : run.status === "completed" && viewReady && result ? (
           <>
+          {topics.length>0&&<TopicReview data={data} overview onSelect={t=>{setTab("Tópicos");selectTopic(t)}}/>}
+          {data.regrouping&&<p className="scientific-note">Tópicos agrupados sem novo treinamento. Os pesos por texto vêm da atribuição original. Repetir configuração executa o modelo original, sem aplicar esta fusão.</p>}
           {run.analysis_type==="lexical"&&ignoredTerm&&<div className="notice" role="status"><span>Termo selecionado: <strong>{ignoredTerm}</strong>. O recálculo criará uma nova análise com o mesmo corpus preservado.</span><Button disabled={rerunBusy||!run.execution?.snapshot_id} onClick={async()=>{setRerunBusy(true);setError("");try{const stopwords=[...new Set([...(run.parameters?.stopwords||[]),ignoredTerm])];const created=await post("/analyses",{name:(run.name+" · sem "+ignoredTerm).slice(0,200),dataset_id:run.dataset_id,source_analysis_id:run.id,analysis_type:"lexical",filters:run.filters,parameters:{...run.parameters,stopwords},stopwords});router.push("/analyses/"+created.id);}catch(e:any){setError(e.message);}finally{setRerunBusy(false);}}}>Ignorar e recalcular</Button><button className="text-button" onClick={()=>setIgnoredTerm("")}>Cancelar</button></div>}
           <ResultVisual
             data={data}
@@ -886,7 +940,7 @@ export function Results({ id, user }: { id: string; user: User }) {
             initialView={view} onViewChange={setView}
             onExplore={(s) => {
               pendingFocus.current = "documents";
-              setSelection(s);
+              setAllTexts(false);setSearchText([s.value,s.pair].filter(Boolean).join(" "));setSelection(s);
               setDocsPage(1);
               setTab("Textos");
             }}

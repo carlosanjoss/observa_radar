@@ -165,11 +165,12 @@ def test_result_documents_validation_and_author(client,monkeypatch):
     monkeypatch.setattr('app.analyses.routes.DatasetAdapter',Adapter)
     monkeypatch.setattr('app.datasets.routes.DatasetAdapter',Adapter)
     login(web)
-    assert web.get('/api/analyses/done/results').json()['topics']==[{'id':0}]
+    assert web.get('/api/analyses/done/results').json()['topics']==[{'id':0,'topic_name':'Tópico 1','interpretation':''}]
     assert web.get('/api/analyses/done/documents').json()['total']==1
     assert web.get('/api/analyses/done/documents?page=0').status_code==422
     validation=web.post('/api/analyses/done/topics/0/validation',json={'human_label':'Test interpretation','human_interpretation':'Test only'})
     assert validation.status_code==201 and validation.json()['user_id']=='RESEARCHER'
+    assert web.get('/api/analyses/done/results').json()['topics']==[{'id':0,'topic_name':'Test interpretation','interpretation':'Test only'}]
     assert web.post('/api/analyses/done/topics/999/validation',json={'human_label':'Invalid','human_interpretation':''}).status_code==422
     assert any(a['action']=='topic_validated' for a in web.get('/api/activity').json())
 

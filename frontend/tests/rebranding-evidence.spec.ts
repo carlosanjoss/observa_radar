@@ -116,6 +116,7 @@ test("repetir configuração envia uma execução por vez e recupera após falha
     return route.fulfill({ json: { id: "design-replay" } });
   });
 
+  await page.getByText("Opções de análise", {exact:true}).click();
   const repeat = page.getByRole("button", { name: "Repetir configuração original" });
   await repeat.evaluate(button => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true }));

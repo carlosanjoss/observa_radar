@@ -88,9 +88,9 @@ test('figuras do Word não exibem autor, ABSTAIN ou categorias em inglês',async
   await expect(card.getByRole('button',{name:'Hostilidade',exact:true})).toBeVisible();
   await card.getByRole('button',{name:'Tipos de preconceito',exact:true}).click();
   await expect(card).toContainText('Ódio político');
-  await expect(card).toContainText('Aporofobia');
+  await expect(card).toContainText('Classismo');
   await card.getByRole('button',{name:'Hostilidade',exact:true}).click();
-  await expect(card).toContainText('N1');
+  await expect(card).toContainText('Preconceito implícito');
   await expect(card).not.toContainText('ABSTAIN');
   await expect(card).not.toContainText('(ausente)');
   await page.screenshot({path:'test-results/word-figures.png',fullPage:true});
@@ -102,8 +102,8 @@ test('textos mostram ID e classificação em português sem nome do autor',async
   await page.getByRole('button',{name:'Textos',exact:true}).click();
   await expect(page.locator('.document-card')).toContainText('Id 236');
   await expect(page.locator('.document-card')).toContainText('Classificação: Ódio');
-  await expect(page.locator('.document-card')).toContainText('Aporofobia');
-  await expect(page.locator('.document-card')).toContainText('Probabilidade de ódio atribuída pelo modelo: 82.0%');
+  await expect(page.locator('.document-card')).toContainText('Classismo');
+  await expect(page.locator('.document-card')).toContainText('Chance de ser ódio estimada pelo modelo: 82.0%');
   await expect(page.locator('.document-card')).not.toContainText('spiderdive');
   const sorted=page.waitForRequest(r=>r.url().includes('/documents?') && r.url().includes('order=score_desc'));
   await page.getByLabel('Ordenar textos').selectOption('score_desc');
@@ -224,7 +224,7 @@ test("preferência salva para dimensão filtrada abre a primeira dimensão livre
   await expect(tabs.getByRole("button", {name: "Plataforma"})).toHaveAttribute("aria-pressed", "true");
 });
 
-test("tópicos com nomes iguais abrem os textos do ID clicado na tabela e no gráfico", async ({page}) => {
+test("tópicos com nomes iguais abrem os textos do ID clicado na tabela com barras", async ({page}) => {
   const topics = [
     {id: 0, count: 2, proportion: 2/3, terms: [{term: "um", weight: 0.8}]},
     {id: 1, count: 1, proportion: 1/3, terms: [{term: "dois", weight: 0.7}]},
@@ -239,17 +239,11 @@ test("tópicos com nomes iguais abrem os textos do ID clicado na tabela e no gr�
     const topic = new URL(route.request().url()).pathname.split("/").at(-2);
     return route.fulfill({json: {items: [{id: "d" + topic, text: "Texto do tópico " + topic}], total: 1}});
   });
-  for (const selection of ["tabela", "gráfico"]) {
-    await page.reload();
-    const card = page.locator('[data-chart-id="topics"]');
-    if (selection === "tabela") {
-      await card.locator("summary").click();
-      await card.getByRole("button", {name: "Ver textos de Tema igual"}).nth(1).click();
-    } else {
-      await card.locator(".recharts-bar-rectangle path").nth(1).click();
-    }
-    await expect(page.getByText("Texto do tópico 1", {exact: true})).toBeVisible();
-  }
+  await page.reload();
+  const card = page.locator('[data-chart-id="topics"]');
+  await expect(card.locator("meter")).toHaveCount(2);
+  await card.getByRole("button", {name: "Ver textos de Tema igual"}).nth(1).click();
+  await expect(page.getByText("Texto do tópico 1", {exact: true})).toBeVisible();
 });
 
 test("termo único extenso tem legenda no singular e rótulo legível no celular", async ({page}) => {
@@ -580,4 +574,85 @@ test("avaliação por versão e título histórico longo cabem na tela estreita"
   await expect(evaluation).toContainText("1 discordância em 2 pares");
   await expect(evaluation).toContainText("3 de 5 documentos");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+});
+
+test("cruzamento alterna denominadores e respeita escala de hostilidade",async({page})=>{
+  await setup(page,{...data,counts:{layer1:{hate:10},layer3:{N5:7,N1:3}},contingency:[
+    {row:"A",column:"X",count:3},{row:"A",column:"Y",count:2},{row:"B",column:"X",count:5}
+  ]});
+  const card=page.locator('[data-chart-id="distribution"]');
+  await expect(card.getByRole("button",{name:"Classificação binária"})).toHaveCount(0);
+  const names=card.locator("tbody th");
+  await expect(names).toHaveText(["Preconceito implícito","Extermínio"]);
+  await expect(card.locator("tbody tr").first()).toContainText("30,0%");
+  const cross=page.locator('[data-chart-id="crossings"]');
+  const cell=cross.locator("tbody tr").first().locator("td").first();
+  for(const [mode,value] of [["row","60,0%"],["column","37,5%"],["all","30,0%"]]){
+    await cross.locator("select").selectOption(mode);
+    await expect(cell).toHaveText(value);
+  }
+  await cross.getByRole("button",{name:/^X /}).click();
+  await expect(cell).toHaveText("50,0%");
+  const file=page.waitForEvent("download");
+  await cross.getByText("CSV da página").click();
+  expect((await file).suggestedFilename()).toBe("crossings.csv");
+});
+
+test("dicionários somam termos, mostram coincidência e abrem textos destacados",async({page})=>{
+  const groups=[{dimension_value:"A",frequency:0.5,total_documents:4,documents_with_term:2,count:3}];
+  const dictionaries=["Cidade","País"].map((dictionary_name,i)=>({
+    dictionary_name,dimension:"platform",dimension_summary:groups,total_documents:4,documents_with_term:2,
+    terms:[i?"brasil":"ação","zero"],results:[{term:i?"brasil":"ação",total_count:3,by_dimension:groups},{term:"zero",total_count:0,by_dimension:[]}]
+  }));
+  await setup(page,{...dictionaries[0],dictionaries,shared_documents:1,analysis_type:"dictionary"},"dictionary");
+  await page.route("**/api/analyses/visual-run/documents?*",r=>r.fulfill({json:{total:1,items:[
+    {id:"1",text:"Uma AÇÃO.",highlights:["AÇÃO"],groups:["A"],dictionaries:["Cidade"],hit_count:1}
+  ]}}));
+  await expect(page.locator(".stat-card").filter({hasText:"Termos pesquisados"})).toContainText("4");
+  await expect(page.locator('[data-chart-id="prevalence"]')).toContainText("ambos os dicionários");
+  const first=page.locator('[data-chart-id="dictionary-0"]');
+  await expect(first).toContainText("Sem ocorrência: zero");
+  await first.locator(".recharts-bar-rectangle path").first().click();
+  await expect(page.locator(".document-card mark")).toHaveText("AÇÃO");
+  await expect(page.getByRole("combobox",{name:"Dicionário",exact:true})).toHaveValue("Cidade");
+  const req=page.waitForRequest(r=>r.url().includes("/documents?")&&!r.url().includes("matches"));
+  await page.getByLabel("Ver todos os textos do recorte").check();
+  await req;
+});
+
+test("concordância abre o documento completo e filtra a consulta",async({page})=>{
+  await page.route("**/api/analyses/visual-run/occurrences?*",r=>r.fulfill({json:{total:1,items:[{document_id:"42",left:"primeira",term:"AÇÃO",right:"local"}]}}));
+  await setup(page,{analysis_type:"concordance",target_term:"acao",target_terms:["acao"],categories:["racism"],window:4,total_matches:1,indexed_occurrences:true},"concordance");
+  await page.route("**/api/analyses/visual-run/occurrences?*",r=>r.fulfill({json:{total:1,items:[{document_id:"42",left:"primeira",term:"AÇÃO",right:"local"}]}}));
+  await page.route("**/api/analyses/visual-run/documents?*",r=>r.fulfill({json:{total:1,items:[{id:"42",text:"Documento completo",platform:"Reddit",layer2:["racism"]}]}}));
+  const req=page.waitForRequest(r=>r.url().includes("category=racism"));
+  await page.getByLabel("Tipo de preconceito").selectOption("racism");
+  await req;
+  await page.getByRole("button",{name:"Abrir texto de AÇÃO"}).click();
+  await expect(page.getByRole("dialog")).toContainText("Documento completo");
+  await expect(page.getByRole("dialog")).toContainText("Racismo");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("tópicos permitem leitura, interpretação e revisão antes da fusão",async({page})=>{
+  const topics=[0,1].map(id=>({id,count:2,proportion:.5,terms:[{term:"cidade",weight:.7}],frequent_terms:[{term:"cidade",count:3}],distinct_terms:[{term:"voto",count:1,weight:.15}]}));
+  await setup(page,{topics,snapshot:{id:"s"},topic_crossings:{platform:[{value:"A",topic_id:0,count:2},{value:"A",topic_id:1,count:2}]},
+    topic_diagnostics:{regular_topics:2,outlier_fraction:.4,outlier_documents:2,overlap_candidates:[{left:0,right:1,jaccard:1,shared_terms:["cidade"]}]}},"bertopic");
+  await expect(page.locator(".topic-warning")).toBeVisible();
+  await expect(page.locator('[data-chart-id="topic-platform"] tbody tr').first()).toContainText("50,0%");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await page.getByText("Fundir estes dois").click();
+  await page.route("**/api/analyses/visual-run/topics/1/documents?*",r=>r.fulfill({json:{total:1,items:[{id:"a",topic_score:.7,text:"Teste"}]}}));
+  await page.locator(".topic-review-grid button").nth(1).click();
+  await expect(page.getByLabel("Nome do tópico")).toBeVisible();
+  await page.getByLabel("Ordem das palavras").selectOption("distinct");
+  await expect(page.locator(".word-weight")).toContainText("voto");
+  await expect(page.locator(".document-card")).toContainText("0,7");
+  await page.getByLabel("Marcar para leitura qualitativa").check();
+  await page.getByLabel("Nome do tópico").fill("Eleições");
+  await page.getByLabel("Minha interpretação").fill("Discussão sobre o voto");
+  const req=page.waitForRequest(r=>r.url().endsWith("/topics/1/validation"));
+  await page.getByRole("button",{name:"Salvar interpretação"}).click();
+  expect((await req).postDataJSON().human_label).toBe("Eleições");
 });

@@ -36,7 +36,7 @@ export default function Study({id}:{id:string}){
       <p>{statusNames[current.status]||current.status} · {new Date(current.created_at).toLocaleString("pt-BR")}</p>
       {current.result_integrity?.status==="invalid"&&<p role="alert">Resultado numérico inválido; revise antes de citar.</p>}
       <details><summary>Parâmetros registrados</summary><pre>{JSON.stringify(current.parameters,null,2)}</pre></details>
-      {current.status==="completed"&&(result?<ResultCharts data={result}/>:<p role="status">Carregando resultados…</p>)}
+      {current.status==="completed"&&(result?<ResultCharts data={{...result,analysis_id:current.id,analysis_type:current.analysis_type,applied_filters:study.filters,topics:result.topics?.map((t:any)=>({...t,algorithmic_topic:t.topic_name||t.algorithmic_topic}))}}/>:<p role="status">Carregando resultados…</p>)}
       <p><Link href={"/analyses/"+current.id}>Abrir resultados completos →</Link></p>
     </div>}
     <h2>Próximas análises</h2>

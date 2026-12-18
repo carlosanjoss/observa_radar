@@ -75,7 +75,7 @@ def text_preview(text, limit=300):
 
 
 def public_occurrence(row):
-    fields = ('left', 'term', 'right', 'document_id', 'platform', 'created_at', 'left_neighbor', 'right_neighbor')
+    fields = ('layer2', 'matched', 'left', 'term', 'right', 'document_id', 'platform', 'created_at', 'left_neighbor', 'right_neighbor')
     display = {field: row[field] for field in fields if field in row}
     for field in ('left', 'term', 'right', 'left_neighbor', 'right_neighbor'):
         if field in display:

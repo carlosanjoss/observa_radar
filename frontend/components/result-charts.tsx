@@ -1,6 +1,8 @@
 "use client";
 import { ScrollableRegion } from "./scrollable-region";
 import {CrossTable,TimeBreakdown,Occurrences,periodLabel} from './research-panels';
+import {TopicCrossing} from "./topic-panels";
+import {PanelTools,DictionarySummary,percent} from "./panel-tools";
 import {TopicDiagnostics} from "./topic-diagnostics";
 import ResultIntegrity from './result-integrity';
 import {scalingQuality} from '@/lib/result-quality';
@@ -58,6 +60,7 @@ function Card({
         </button>
       </div>
       {children}
+      <PanelTools id={id} title={title}/>
     </section>
   );
 }
@@ -82,15 +85,15 @@ function countCaption(count: number, limit: number, singular: string, plural: st
 function Bars({
   rows,
   limit = 12,
-  signed = false,
+  signed = false, ordered=false, unit="Quantidade", base,
   onSelect,
 }: {
   rows: { name: string; value: number; key?:string }[];
   limit?: number;
-  signed?: boolean;
+  signed?: boolean; ordered?:boolean;unit?:string;base?:number;
   onSelect?: (key: string, label: string) => void;
 }) {
-  const sorted = [...rows].sort((a, b) => b.value - a.value);
+  const sorted = ordered?rows:[...rows].sort((a, b) => b.value - a.value);
   const [tablePage,setTablePage]=useState(0);
   const currentPage=Math.min(tablePage,Math.max(0,Math.ceil(sorted.length/20)-1));
   const shown = sorted.slice(0, limit);
@@ -105,7 +108,7 @@ function Bars({
           <BarChart
             data={shown}
             layout="vertical"
-            margin={{ left: 0, right: 30, top: 8, bottom: 0 }}
+            margin={{ left: 0, right: base?108:48, top: 8, bottom: unit==='Ocorrências'?16:0 }}
             barSize={15}
           >
             <CartesianGrid
@@ -114,7 +117,7 @@ function Bars({
               stroke="#e8edf4"
             />
             <XAxis
-              type="number"
+              type="number" label={unit==="Ocorrências"?{value:unit,position:"insideBottom",offset:-8}:undefined}
               axisLine={false}
               tickLine={false}
               tick={{ fill: "#65738a", fontSize: 11 }}
@@ -145,7 +148,7 @@ function Bars({
               }}
               formatter={(v: any) => [
                 formatNumber(Number(v)),
-                signed ? "Posição" : "Quantidade",
+                signed ? "Posição" : unit,
               ]}
             />
             {signed && <ReferenceLine x={0} stroke="#8a96aa" />}
@@ -163,7 +166,7 @@ function Bars({
                 position: "right",
                 fill: "#52617b",
                 fontSize: 11,
-                formatter: formatNumber,
+                formatter: (n:any)=>formatNumber(n)+(base?" ("+percent(n/base)+")":""),
               }}
             />
           </BarChart>
@@ -186,7 +189,7 @@ function Bars({
             <thead>
               <tr>
                 <th>Item</th>
-                <th>{signed ? "Posição" : "Quantidade"}</th>
+                <th>{signed ? "Posição" : unit}</th>
                 {onSelect && <th>Explorar</th>}
               </tr>
             </thead>
@@ -194,7 +197,7 @@ function Bars({
               {sorted.slice(currentPage*20,currentPage*20+20).map((r, i) => (
                 <tr key={r.name + i}>
                   <th>{r.name}</th>
-                  <td>{formatNumber(r.value)}</td>
+                  <td>{formatNumber(r.value)}{base?" ("+percent(r.value/base)+")":""}</td>
                   {onSelect && (
                     <td>
                       <button
@@ -361,7 +364,7 @@ function ResultTable({
   );
 }
 export type ExploreSelection = {
-  dimension: string;
+  pair?:string;dictionary?:string;dimension: string;
   value: string;
   label: string;
 };
@@ -387,9 +390,9 @@ export default function ResultCharts({
   const [network,setNetwork] = useState(initialView.network||{});
   useEffect(()=>{onViewChange?.({limit,dimension,network});},[limit,dimension,network,onViewChange]);
   const visibleValues=(dimension:string,values:any)=>Object.entries(values||{}).filter(([name])=>(showMissing||name!=="(ausente)")&&!(dimension==="layer3"&&name.toUpperCase()==="ABSTAIN"));
-  const counts = Object.entries(data.counts || {}).filter(([dimension,v]) => dimension!=="author" && visibleValues(dimension,v).length>0);
+  const counts = Object.entries(data.counts || {}).filter(([dimension,v]) => dimension!=="author" && !(dimension==="layer1"&&Object.keys(v||{}).filter(k=>k!=="(ausente)").length<=1) && visibleValues(dimension,v).length>0);
   const free = counts.filter(([key]) => ![].concat(data.applied_filters?.[key] ?? []).length);
-  const current = counts.find(([key]) => key === dimension) || free.find(([k])=>k===data.cross_dimensions?.[0]) || free[0];
+  const current = counts.find(([key]) => key === dimension) || free.find(([k])=>k===data.cross_dimensions?.[0]) || free[0] || counts[0];
   const [inverted,setInverted]=useState(false);
   const terms = [...(data.analysis_type==='dictionary'?[]:data.terms || [])].filter(t=>typeof t==='object').sort(
     (a, b) => b.frequency - a.frequency,
@@ -444,13 +447,13 @@ export default function ResultCharts({
                     stroke="#e7ebf2"
                   />
                   <XAxis
-                    dataKey="period" tickFormatter={periodLabel}
+                    label={{value:"Período",position:"insideBottom",offset:-2}} height={48} dataKey="period" tickFormatter={periodLabel}
                     axisLine={false}
                     tickLine={false}
                     minTickGap={32}
                     tick={{ fontSize: 11, fill: "#65738a" }}
                   />
-                  <YAxis
+                  <YAxis label={{value:"Documentos",angle:-90,position:"insideLeft"}} width={76}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={formatNumber}
@@ -520,7 +523,7 @@ export default function ResultCharts({
           <Card
             id="distribution"
             title={`Distribuição · ${names[current[0]] || current[0]}`}
-            caption={`Até ${limit} valores · ordenação por quantidade`}
+            caption={current[0]==="layer3"?"Níveis em ordem de hostilidade · percentual entre os níveis exibidos":`Até ${limit} valores · ordenação por quantidade`}
           >
             <div
               className="dimension-tabs"
@@ -539,14 +542,15 @@ export default function ResultCharts({
               ))}
             </div>
             <Bars
-              key={current[0]}
+              key={current[0]} ordered={current[0]==="layer3"}
+              base={current[0]==="layer3"?visibleValues(current[0],current[1]).reduce((n,[,v])=>n+Number(v),0):undefined}
               onSelect={
                 onExplore &&
                 [
                   "platform",
                   "collection",
                   "layer1",
-                  "layer2",
+                  "layer2","layer3","layer4",
                 ].includes(current[0])
                   ? (value) => {
                       if (value !== "(ausente)")
@@ -559,8 +563,8 @@ export default function ResultCharts({
                     }
                   : undefined
               }
-              rows={visibleValues(current[0],current[1]).map(
-                ([name, value]) => ({ key:name, name:researchLabel(name), value: Number(value) }),
+              rows={visibleValues(current[0],current[1]).sort(([a],[b])=>current[0]==="layer3"?a.localeCompare(b):0).map(
+                ([name, value]) => ({ key:name, name:current[0]==="layer3"?({N1:"Preconceito implícito",N2:"Hostilidade explícita",N3:"Exclusão moral",N4:"Incitação à violência",N5:"Extermínio"} as Record<string,string>)[name]||researchLabel(name):researchLabel(name), value: Number(value) }),
               )}
               limit={limit}
             />
@@ -580,7 +584,8 @@ export default function ResultCharts({
               title="Frequência dos termos"
               caption={`${countCaption(terms.length,limit,"termo","termos")} por frequência`}
             >
-              <Bars
+              <p>Cada ocorrência conta, inclusive repetições no mesmo texto.</p>
+              <Bars unit="Ocorrências"
                 onSelect={
                   onIgnoreTerm || (onExplore
                     ? (value) =>
@@ -597,42 +602,16 @@ export default function ResultCharts({
             </Card>
           </>
         )}
-        {data.topics?.length > 0 && (
-          <>
-          <Card
-            id="topics"
-            title="Distribuição dos tópicos"
-            caption={`${countCaption(data.topics.length,limit,"tópico","tópicos")} · documentos atribuídos`}
-          >
-            <Bars
-              onSelect={
-                onExplore
-                  ? (id, label) => onExplore({ dimension: "topic", value: id, label })
-                  : undefined
-              }
-              rows={data.topics.map((t: any) => ({
-                key: String(t.topic_id ?? t.id),
-                name: t.algorithmic_topic || `Tópico ${t.id}`,
-                value: t.count,
-              }))}
-              limit={limit}
-            />
+        {!!data.topics?.length && <>
+          {data.topic_diagnostics && <Card wide id="topic-diagnostics" title="Diagnóstico dos tópicos">
+            <TopicDiagnostics quality={data.topic_diagnostics} data={data} onInspect={id=>onExplore?.({dimension:"topic",value:String(id),label:data.topics.find((t:any)=>t.id===id)?.algorithmic_topic})}/>
+          </Card>}
+          <Card wide id="topics" title="Documentos por tópico" caption={"Documentos elegíveis: "+formatNumber(data.eligible_documents??data.total??0)}>
+            <div className="matrix-scroll"><table className="matrix"><thead><tr><th>Tópico</th><th>Documentos</th><th>Proporção</th></tr></thead>
+            <tbody>{[...data.topics].sort((a,b)=>b.count-a.count).map((t:any)=><tr key={t.id??t.topic_id}><th><button className="text-button" aria-label={"Ver textos de "+t.algorithmic_topic} onClick={()=>onExplore?.({dimension:"topic",value:String(t.id??t.topic_id),label:t.algorithmic_topic})}>{t.algorithmic_topic}</button></th><td>{formatNumber(t.count)}</td><td>{percent(t.proportion)}<meter aria-label={t.algorithmic_topic} value={t.proportion} max={1}/></td></tr>)}</tbody></table></div>
           </Card>
-          <Card id="topics-table" title="Tópicos em tabela" wide caption={"Documentos elegíveis: "+formatNumber(data.eligible_documents ?? data.total ?? data.topics.reduce((n:number,t:any)=>n+t.count,0))+" · sem atribuição: "+formatNumber(data.excluded_documents||0)}>
-            <ResultTable rows={data.topics.map((t:any)=>({topic:t.algorithmic_topic,documents:t.count,percent:formatNumber(100*t.proportion)+"%",terms:t.terms.map((v:any)=>v.term).join(", ")}))} columns={[["topic","Tópico"],["documents","Documentos"],["percent","% dos elegíveis"],["terms","Palavras associadas"]]}/>
-          </Card>
-          {Object.entries(data.topic_crossings||{}).map(([dim,rows])=>Array.isArray(rows)&&rows.length>0&&<Card key={dim} id={"topic-"+dim} title={"Tópicos por "+(names[dim]||"dia")}><ResultTable rows={rows.map((r:any)=>({...r,topic:data.topics.find((t:any)=>t.id===r.topic_id)?.algorithmic_topic,value:dim==="day"?periodLabel(r.value):researchLabel(r.value)}))} columns={[["topic","Tópico"],["value",names[dim]||"Dia"],["count","Documentos"]]}/></Card>)}
-          {data.topic_diagnostics && (
-            <Card
-              id="topic-diagnostics"
-              title="Diagnóstico dos tópicos"
-              caption="Validação de sobreposição e qualidade temática"
-            >
-              <TopicDiagnostics quality={data.topic_diagnostics}/>
-            </Card>
-          )}
-          </>
-        )}
+          {Object.entries(data.topic_crossings||{}).map(([dim,rows])=>Array.isArray(rows)&&rows.length>0&&<Card wide key={dim} id={"topic-"+dim} title={"Tópicos por "+({platform:"plataforma",layer2:"tipo de preconceito",day:"dia"} as any)[dim]}><TopicCrossing data={data} dimension={dim} rows={rows}/></Card>)}
+        </>}
         {data.analysis_type === 'concordance' && (
           <>
           <Card
@@ -649,12 +628,14 @@ export default function ResultCharts({
         )}
         {data.analysis_type === 'dictionary' && (
           <>
+          <Card wide id="prevalence" title="Proporção de textos por grupo"><DictionarySummary data={data}/></Card>
           {(data.dictionaries || [data]).map((dict:any,index:number)=>{
             const found=(dict.results||[]).filter((r:any)=>r.total_count>0);
-            const rows=(dict.results||[]).flatMap((r:any)=>r.by_dimension.map((g:any)=>({...g,term:r.term,group:researchLabel(g.dimension_value),percent:formatNumber(100*g.documents_with_term/g.total_documents)+"%"})));
+            const rows=(dict.results||[]).flatMap((r:any)=>(r.by_dimension||[]).map((g:any)=>({...g,term:r.term,group:researchLabel(g.dimension_value),percent:formatNumber(100*g.documents_with_term/g.total_documents)+"%"})));
             return <Card key={index} wide id={"dictionary-"+index} title={dict.dictionary_name || dict.name || "Dicionário temático"} caption={"Termos pesquisados: "+(dict.results?.length||0)+" · Com ocorrência: "+found.length}>
-              <p>A tabela compara a contagem de cada termo e a proporção de documentos com o termo dentro de cada grupo.</p>
-              {!found.length?<p role="status">Nenhuma ocorrência. Confira a grafia e os separadores dos termos.</p>:<Bars rows={dict.results.map((r:any)=>({name:r.term,value:r.total_count}))} limit={limit}/>}
+              <p>As barras contam ocorrências, incluindo repetições no mesmo texto.</p>
+              {found.length<(dict.results?.length||0)&&<p>Sem ocorrência: {dict.results.filter((r:any)=>!r.total_count).map((r:any)=>r.term).join(", ")}</p>}
+              {!found.length?<p role="status">Nenhuma ocorrência. Confira a grafia e os separadores dos termos.</p>:<Bars unit="Ocorrências" onSelect={term=>onExplore?.({dimension:"dictionary",dictionary:dict.dictionary_name,value:term,label:term})} rows={dict.results.map((r:any)=>({name:r.term,value:r.total_count}))} limit={limit}/>}
               <details><summary>Consultar contagens e proporções por grupo</summary><ResultTable rows={rows} columns={[["term","Termo"],["group",names[dict.dimension || data.dimension]||"Grupo"],["count",data.dictionaries?"Ocorrências":"Contagem registrada"],["documents_with_term","Textos com o termo"],["total_documents","Textos do grupo"],["percent","% de textos com o termo"]]}/></details>
             </Card>
           })}
@@ -711,10 +692,10 @@ export default function ResultCharts({
             }
             wide
           >
-            <NetworkChart data={data} initialView={network} onViewChange={setNetwork} onIgnoreTerm={onIgnoreTerm}/>
+            <NetworkChart onPair={(value,pair)=>onExplore?.({dimension:"lexical",value,pair,label:value+" + "+pair})} data={data} initialView={network} onViewChange={setNetwork} onIgnoreTerm={onIgnoreTerm}/>
           </Card>
         )}
-        {data.coverage?.status && <Card id="corpus-coverage" title="Cobertura do recorte"><p>{data.coverage.status==="complete" ? `${formatNumber(data.coverage.processed)} de ${formatNumber(data.coverage.eligible)} documentos processados.` : `Execução anterior: ${formatNumber(data.coverage.processed)} documentos processados. A cobertura integral não foi verificada; reconfigure para consultar todo o recorte.`}</p>{data.coverage.second&&<p>Segundo recorte: {formatNumber(data.coverage.second.processed)} de {formatNumber(data.coverage.second.eligible)} documentos.</p>}</Card>}
+        {data.coverage?.status && !(data.analysis_type==="dictionary"&&data.coverage.status==="complete") && <Card id="corpus-coverage" title="Cobertura do recorte"><p>{data.coverage.status==="complete" ? `${formatNumber(data.coverage.processed)} de ${formatNumber(data.coverage.eligible)} documentos processados.` : `Execução anterior: ${formatNumber(data.coverage.processed)} documentos processados. A cobertura integral não foi verificada; reconfigure para consultar todo o recorte.`}</p>{data.coverage.second&&<p>Segundo recorte: {formatNumber(data.coverage.second.processed)} de {formatNumber(data.coverage.second.eligible)} documentos.</p>}</Card>}
         {data.coverage && data.directed && (
           <Card
             id="coverage"

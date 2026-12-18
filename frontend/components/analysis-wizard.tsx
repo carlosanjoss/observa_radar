@@ -126,7 +126,7 @@ export function Wizard({ userId }: { userId: string }) {
   const [suggestionCount,setSuggestionCount] = useState(20);
   const [sampleSize,setSampleSize] = useState<number | null>(null);
   const [showFrequency,setShowFrequency] = useState(false);
-  const [suggestionsOpen,setSuggestionsOpen] = useState(false);
+  const [sampleRefresh,refreshSample] = useState(0);
   const [sampleTerms,setSampleTerms]=useState<{term:string;count:number}[]>([]);
   const [name, setName] = useState("");
   const [focusedParameter,setFocusedParameter]=useState('Nome da análise');
@@ -243,7 +243,13 @@ export function Wizard({ userId }: { userId: string }) {
   const validDictionary = dictionaryEntries.every((d:any)=>d.terms.length && d.name.length<=150) && new Set(dictionaryEntries.map((d:any)=>d.name.toLocaleLowerCase("pt-BR"))).size===dictionaryEntries.length;
   const selectedDataset = datasets.find(d=>d.id===dataset);
   const knownModelClassifications = selectedDataset?.source_schema==="public" && ["analise_bert_fonte","periodo_eleicoes_1_turno_bert"].includes(selectedDataset?.source_table);
-  const effectiveParams = method === "descriptive" ? { ...params, cross_dimensions: crossDimensions } : method==="dictionary" ? {...params, dictionaries:dictionaryEntries, dimension: dimensionOptions.includes(params.dimension) ? params.dimension : ""} : params;
+  const dictionaryDimensions = [...dimensionOptions, ...(meta?.fields?.includes("created_at")?["day"]:[]),
+    ...(dimensionOptions.includes("platform")&&dimensionOptions.includes("layer2")?["platform_layer2"]:[])];
+  const corpusSize = Number(preview?.total ?? preview?.count ?? 0);
+  const topicMinimum = Math.max(2, Math.min(corpusSize, Math.max(10, Math.ceil(corpusSize / 1000))));
+  const lexicalInvalid = method==="lexical" && ["min_frequency","max_terms","window"].some(key =>
+    !Number.isInteger(params[key]) || params[key]<1 || params[key]>({window:50,max_terms:1000} as Record<string,number>)[key]);
+  const effectiveParams = method === "descriptive" ? { ...params, cross_dimensions: crossDimensions } : method==="dictionary" ? {...params, dictionaries:dictionaryEntries, dimension: dictionaryDimensions.includes(params.dimension) ? params.dimension : ""} : method==="concordance"?{...params,ignore_accents:true}:params;
   const analysisName = methodNames[method] || methods.find(m=>m.id===method)?.name || method;
   const parameterHelp:Record<string,string>={
     'Exemplos na apresentação inicial':'Define quantos trechos aparecem primeiro. Todas as ocorrências são contadas; as demais ficam disponíveis na tabela.',
@@ -371,15 +377,15 @@ export function Wizard({ userId }: { userId: string }) {
     setStops((current) => [...new Set([...current, ...entries])]);
   };
   useEffect(() => {
-    if (!suggestionsOpen || method !== "lexical" || step !== 2 || !dataset) return;
+    if (method !== "lexical" || step !== 2 || !dataset) return;
     let active=true;
     const timer=setTimeout(()=>{
       post("/corpus/terms/suggestions",{dataset_id:dataset,source_analysis_id:sourceAnalysis||undefined,filters,stopwords:stops,limit:suggestionCount})
-        .then(data=>{if(active){setSampleTerms(data.items || []);setSampleSize(data.sample_size);}})
+        .then(data=>{if(active){setSampleTerms(data.items || []);setSampleSize(data.sample_size??0);}})
         .catch(e=>{if(active)setError(e.message);});
     },250);
     return ()=>{active=false;clearTimeout(timer);};
-  },[suggestionsOpen,suggestionCount,method,step,dataset,sourceAnalysis,filters,stops]);
+  },[sampleRefresh,suggestionCount,method,step,dataset,sourceAnalysis,filters,stops]);
   const  available = (id: string) => {
     if (!meta || (sourceAnalysis && id==="contrast") || (["lexical","lda","bertopic","concordance","dictionary","contrast","wordscores","wordfish"].includes(id) && !meta.fields?.includes("text"))) return false;
     const c = meta?.capabilities?.[id];
@@ -711,7 +717,7 @@ export function Wizard({ userId }: { userId: string }) {
                 disabled={!available(m.id)}
                 onClick={() => {
                   setMethod(m.id);
-                  setParams({ ...parameterDefaults[m.id] });
+                  setParams({ ...parameterDefaults[m.id], ...(m.id==='bertopic'?{min_topic_size:topicMinimum}:{}) });
                 }}
               >
                 <span className="method-icon">
@@ -755,7 +761,7 @@ export function Wizard({ userId }: { userId: string }) {
                     value={method}
                     onChange={(e) => {
                       setMethod(e.target.value);
-                      setParams({ ...parameterDefaults[e.target.value] });
+                      setParams({ ...parameterDefaults[e.target.value], ...(e.target.value==='bertopic'?{min_topic_size:topicMinimum}:{}) });
                     }}
                   >
                     <option value="lda">LDA</option>
@@ -789,6 +795,7 @@ export function Wizard({ userId }: { userId: string }) {
                       })
                     }
                   />
+                  {method==="bertopic" && <small>Sugestão inicial de 0,1% do recorte, com mínimo de 10 se houver textos suficientes. Aumente para formar menos tópicos.</small>}
                 </Field>
               )}
               {["lda","bertopic"].includes(method) && <>
@@ -809,22 +816,26 @@ export function Wizard({ userId }: { userId: string }) {
               )}
               {method === "lexical" && (
                 <>
+                  <div className="sample-vocabulary">
+                    <strong>Palavras mais frequentes na amostra</strong>
+                    <p>{sampleSize===null?"Consultando o recorte…":"Amostra aleatória de "+sampleSize.toLocaleString("pt-BR")+" documentos. Copie os termos ou adicione os que deseja ignorar."}</p>
+                    <textarea readOnly aria-label="Palavras para copiar" rows={2} value={sampleTerms.map(t=>t.term).join(", ")}/>
+                    <button className="text-button" disabled={!sampleTerms.length} onClick={()=>addStopwords(sampleTerms.map(t=>t.term).join(" "))}>Ignorar estas palavras</button>
+                  </div>
                   {[
-                    ["min_frequency", "Frequência mínima"],
-                    ["max_terms", "Número máximo de termos"],
-                    ["window", "Janela de coocorrência"],
-                  ].map(([k, l]) => (
+                    ["min_frequency", "Frequência mínima", "Padrão de 2 ocorrências. Aumente para excluir palavras raras ou diminua para incluí-las."],
+                    ["max_terms", "Número máximo de termos", "Padrão de 100, até 1.000. A contagem percorre todo o recorte. Só os termos mais frequentes até este limite entram na lista e na rede. Aumentar inclui mais palavras e pares."],
+                    ["window", "Janela de coocorrência", "Padrão de 5 palavras, até 50. Uma janela maior liga palavras mais distantes no mesmo texto depois de remover as ignoradas. Uma menor prioriza vizinhos próximos."],
+                  ].map(([k,l,hint])=>(
                     <Field key={k} label={l}>
-                      <input
-                        type="number"
-                        min="1"
-                        value={params[k] ?? ""}
-                        onChange={(e) =>
-                          setParams({ ...params, [k]: Number(e.target.value) })
-                        }
-                      />
+                      <input type="number" min="1" max={k==="window"?50:k==="max_terms"?1000:undefined} aria-describedby={k+"-hint"}
+                        value={params[k]??""} onChange={e=>setParams({...params,[k]:Number(e.target.value)})}/>
+                      <small id={k+"-hint"}>{hint}</small>
                     </Field>
                   ))}
+                  {lexicalInvalid && <p role="alert">Escolha valores inteiros positivos, até 1.000 termos e janela de até 50 palavras.</p>}
+                  <label><input type="checkbox" checked={params.normalization==="lemma"} onChange={e=>setParams({...params,normalization:e.target.checked?"lemma":"none"})}/> Agrupar formas da mesma palavra (lematização)</label>
+                  <small>Junta formas como “mulher” e “mulheres”. Por padrão, são contadas separadamente.</small>
                 </>
               )}
               {["wordscores", "wordfish"].includes(method) && (
@@ -893,12 +904,12 @@ export function Wizard({ userId }: { userId: string }) {
                     <input
                       value={params.target_term || ""}
                       onChange={(e) =>
-                        setParams({ ...params, target_term: e.target.value })
+                        setParams({ ...params, target_terms:undefined, target_term: e.target.value })
                       }
                       placeholder="Ex: mulher, ódio, discurso"
                     />
                     <small>
-                      Separe termos ou expressões por vírgula ou ponto e vírgula. A busca ignora maiúsculas e minúsculas.
+                      Separe termos ou expressões por vírgula ou ponto e vírgula. A busca ignora acentos e diferenças entre maiúsculas e minúsculas.
                     </small>
                   </Field>
                   <label><input type="checkbox" checked={!!params.include_variants} onChange={e=>setParams({...params,include_variants:e.target.checked})}/>Incluir variações de plural</label>
@@ -930,7 +941,7 @@ export function Wizard({ userId }: { userId: string }) {
                   </Field>
                 </>
               )}
-              {method==="dictionary" && <DatasetDictionaryFields params={params} onChange={setParams} dimensions={dimensionOptions}/>}
+              {method==="dictionary" && <DatasetDictionaryFields params={params} onChange={setParams} dimensions={dictionaryDimensions}/>}
               {method === "contrast" && (
                 <>
                   <Field label="Nome do recorte A">
@@ -1021,8 +1032,8 @@ export function Wizard({ userId }: { userId: string }) {
                 <Field label="Adicionar palavras"><textarea value={word} onChange={e=>setWord(e.target.value)} rows={2} placeholder="Separe por espaço, linha, vírgula ou ponto e vírgula"/></Field>
                 <Button type="button" variant="outline" disabled={!word.trim()} onClick={()=>{addStopwords(word);setWord("");}}>Adicionar</Button>
                 {method==="lexical" && <>
-                  <Button type="button" variant="outline" onClick={()=>setSuggestionsOpen(true)}>Sugerir palavras do recorte</Button>
-                  {suggestionsOpen && <>
+                  <Button type="button" variant="outline" onClick={()=>refreshSample(n=>n+1)}>Sugerir palavras do recorte</Button>
+                  {<>
                     <p role="status">{sampleSize===null?"Consultando uma amostra aleatória…":"Amostra aleatória de "+sampleSize.toLocaleString("pt-BR")+" documentos."}</p>
                     <label><input type="checkbox" checked={showFrequency} onChange={e=>setShowFrequency(e.target.checked)}/>Mostrar frequência na amostra</label>
                     <div className="tags">{sampleTerms.filter(t=>!stops.includes(t.term)).map(({term,count})=><button type="button" key={term} onClick={()=>addStopwords(term)}>{term}{showFrequency?" · "+count:""}</button>)}</div>
@@ -1059,7 +1070,9 @@ export function Wizard({ userId }: { userId: string }) {
               ["Filtros",Object.keys(filters).length ? <ul className="review-filters">
                 {Object.entries(filters).map(([key,value])=><li key={key}><strong>{fieldLabel(key)}</strong> {parameterValue(key,value)}</li>)}
               </ul> : "Todos os documentos da base, sem filtros adicionais."],
-              ...reviewParameters(effectiveParams,method).filter(([key])=>key!=="stopwords")
+              ...(method==="dictionary"?dictionaryEntries.map((d:any,i:number)=>["Dicionário "+(i+1),d.name+" · "+d.terms.length+" termos · "+d.terms.join(", ")] as [string,string]):[]),
+              ...(method==="concordance"?[["Formas buscadas", (params.target_terms?.length?params.target_terms:String(params.target_term||"").split(/[,;]+/).map(v=>v.trim()).filter(Boolean)).map((v:string)=>v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")).join(", ")+" · A busca ignora acentos e maiúsculas."+(params.include_variants?" Inclui formas com o mesmo lema.":"")] as [string,string]]:[]),
+              ...reviewParameters(effectiveParams,method).filter(([key])=>key!=="stopwords" && key!=="dictionaries")
                 .map(([key,value])=>[fieldLabel(key),parameterValue(key,value)] as [string,string]),
               ...(!["descriptive","network","dictionary"].includes(method)
                 ? [["Palavras ignoradas",<details><summary>{stops.length} palavras na lista</summary><p>{stops.join(", ")}</p></details>] as [string,React.ReactNode]]
@@ -1113,7 +1126,7 @@ export function Wizard({ userId }: { userId: string }) {
           </span>
           <Button
             disabled={
-              busy || !preview || previewBusy ||
+              busy || !preview || previewBusy || (step>=2 && lexicalInvalid) ||
               (step === 0 && (showCsv || !(preview?.total ?? preview?.count))) ||
               (step >= 2 && (!scalingValid || (method==="concordance" && !params.target_term?.trim()) || (method==="dictionary" && !validDictionary))) ||
               (step === 1 && !available(method))

@@ -1,7 +1,7 @@
 """Complete keyword-in-context counts with original text offsets."""
 from collections import Counter
 from math import log2
-from .matching import WORD, TermMatcher, clean_terms, form_normalizer
+from .matching import fold, WORD, TermMatcher, clean_terms, form_normalizer
 from .text import DEFAULT_STOPWORDS
 
 
@@ -15,13 +15,23 @@ def options(parameters):
     return terms, window, maximum, neighbors
 
 
+def search_form(parameters):
+    base = form_normalizer('lemma' if parameters.get('include_variants') else 'none')
+    return lambda word: fold(base(word.casefold()), parameters.get('ignore_accents', False))
+
+
 def concordance(records, parameters, save=None, progress=None):
     terms, window, maximum, neighbors = options(parameters)
-    normalize = form_normalizer('lemma' if parameters.get('include_variants') else 'none')
+    normalize = search_form(parameters)
+    canonical = {}
+    for term in terms:
+        canonical.setdefault(tuple(normalize(t) for t in WORD.findall(term)),term)
+    terms = list(canonical.values())
     matcher = TermMatcher(terms, normalize)
     ignored = {normalize(str(word).casefold()) for word in [*parameters.get('stopwords', DEFAULT_STOPWORDS), 'user', 'url']}
     ignored.update(normalize(part) for term in terms for part in WORD.findall(term))
     document_frequency, near_documents, counts = Counter(), Counter(), Counter()
+    categories = set()
     platforms, examples = set(), []
     total = target_documents = documents = 0
     for documents, row in enumerate(records, 1):
@@ -32,9 +42,13 @@ def concordance(records, parameters, save=None, progress=None):
         document_frequency.update(set(terms_original))
         found = False
         near = set()
-        for _, start, end in matcher.find(words):
+        for matched, start, end in matcher.find(words):
             low, high = max(0, start-window), min(len(spans), end+window)
+            labels = row.get('layer2') or []
+            labels = labels if isinstance(labels, list) else [labels]
+            categories.update(map(str, labels))
             item = {
+                'layer2': labels, 'matched': matched,
                 'left': text[spans[low].start():spans[start].start()].strip(),
                 'term': text[spans[start].start():spans[end-1].end()],
                 'right': text[spans[end-1].end():spans[high-1].end()].strip(),
@@ -70,7 +84,7 @@ def concordance(records, parameters, save=None, progress=None):
         'analysis_type':'concordance', 'target_term':'; '.join(terms), 'target_terms': terms,
         'total_matches':total, 'total_documents':documents, 'documents_with_target':target_documents,
         'window':window, 'examples':examples, 'collocates':collocates[:neighbors],
-        'platforms': sorted(platforms), 'indexed_occurrences':save is not None,
+        'categories': sorted(categories), 'platforms': sorted(platforms), 'indexed_occurrences':save is not None,
         'notes':[f'{total:,} ocorrências em {target_documents:,} textos.'.replace(',', '.'),
                  f'Cada ocorrência mostra até {window} palavras de cada lado; a lista de ignoradas só afeta as colocações.',
                  'Frequência conta vizinhos na janela. O logDice por documentos usa 14 + log₂(2 × textos com vizinhança / (textos com alvo + textos com vizinho)).'],

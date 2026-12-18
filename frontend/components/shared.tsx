@@ -143,8 +143,8 @@ export const parameterDefaults: Record<string, Record<string, any>> = {
   bertopic: { min_topic_size: 10, seed: 42, top_n: 10, max_features: 10000 },
   wordscores: { unit: "document", references: {}, reference_labels: {} },
   wordfish: { unit: "document", direction: [], reference_labels: {} },
-  concordance: { target_term: "", window: 5, max_examples: 50 },
-  dictionary: { dictionary_name: "", terms: [], dimension: "platform" },
+  concordance: { ignore_accents:true, target_term: "", window: 5, max_examples: 50 },
+  dictionary: { ignore_accents:true, dictionary_name: "", terms: [], dimension: "platform" },
   contrast: { label_a: "Recorte A", label_b: "Recorte B", top_n: 30, contrast_filters: {} },
 };
 

@@ -17,7 +17,7 @@ export const dimensionNames: Record<string, string> = {
   layer2: "Tipos de preconceito",
   layer3: "Hostilidade",
   layer4: "Dimensões discursivas",
-  collection: "Coleta",
+  collection: "Coleta", day:"Dia", platform_layer2:"Plataforma × tipo de preconceito",
   author: "Autor",
 };
 export const formatNumber = (value: number) =>
@@ -60,7 +60,8 @@ export function resultTables(data: any): ExportTable[] {
     tables.push({id:'dictionary-'+tables.length,title:dict.dictionary_name || dict.name || 'Dicionário', rows:(dict.results||[]).flatMap((t:any)=>t.by_dimension.map((v:any)=>({termo:t.term,...v})))});
   }
   if(data.analysis_type==='contrast') tables.push({id:'contrast',title:'Comparação de recortes',rows:data.results||[]});
-  for(const [dimension,rows] of Object.entries(data.topic_crossings||{})) tables.push({id:'topics-'+dimension,title:'Tópicos por '+(dimensionNames[dimension]||dimension),rows:rows as any[]});
+  for(const [dimension,rows] of Object.entries(data.topic_crossings||{})) tables.push({id:'topics-'+dimension,title:'Tópicos por '+(dimensionNames[dimension]||dimension),rows:(rows as any[]).map(r=>({...r,topico:data.topics?.find((t:any)=>String(t.id??t.topic_id)===String(r.topic_id))?.algorithmic_topic}))});
+  if(data.dictionaries?.length)tables.push({id:"prevalence",title:"Textos por dicionário e grupo",rows:data.dictionaries.flatMap((d:any)=>(d.dimension_summary||[]).map((r:any)=>({dicionario:d.dictionary_name,...r})))});
   return tables;
 }
 const scalar = (value: any) =>

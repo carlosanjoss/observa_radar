@@ -11,6 +11,8 @@ class StateInput(Input):
 
 def state_key(key,user,db):
     if key in ('preferences','draft'):return
+    if key.startswith('reading:'):
+        analysis_access(db,user,key[8:]);return
     if key.startswith('view:'):
         analysis_access(db,user,key[5:]);return
     raise HTTPException(422,'Chave de preferência inválida.')

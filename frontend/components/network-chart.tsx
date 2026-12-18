@@ -1,6 +1,6 @@
 "use client";
 import { ScrollableRegion } from "./scrollable-region";
-import { useId, useMemo, useState, useEffect } from "react";
+import { useRef, useId, useMemo, useState, useEffect } from "react";
 
 function layout(nodes: any[], edges: any[]) {
   const points = nodes.map((n, i) => ({
@@ -67,14 +67,21 @@ function layout(nodes: any[], edges: any[]) {
       390 / Math.max(1, maxY - minY),
     );
     for (const p of points) {
-      p.x = 390 + (p.x - (minX + maxX) / 2) * scale;
+      p.x = 390 + (p.x - (minX + maxX) / 2) * (630/Math.max(1,maxX-minX));
       p.y = 270 + (p.y - (minY + maxY) / 2) * scale;
     }
   }
   return map;
 }
 
-export default function NetworkChart({ data,initialView={},onViewChange,onIgnoreTerm }: { data: any;initialView?:any;onViewChange?:(v:any)=>void;onIgnoreTerm?:(term:string)=>void }) {
+export default function NetworkChart({ data,initialView={},onViewChange,onIgnoreTerm,onPair }: { data: any;onPair?:(a:string,b:string)=>void;initialView?:any;onViewChange?:(v:any)=>void;onIgnoreTerm?:(term:string)=>void }) {
+  const [zoom,setZoom]=useState(1),[pan,setPan]=useState([0,0]);
+  const drag=useRef<number[]|null>(null);
+  const [sort,setSort]=useState({key:"weight",dir:-1});
+  const other=(e:any)=>String(e.source)===focus?String(e.target):String(e.source);
+  function heading(key:string,text:string){
+    return <button onClick={()=>{setRelationPage(0);setSort({key,dir:sort.key===key?-sort.dir:key==="word"?1:-1})}}>{text} {sort.key===key?(sort.dir===1?"↑":"↓"):"↕"}</button>;
+  }
   const [limit, setLimit] = useState([20,30,50,80,100].includes(initialView.limit)?initialView.limit:30);
   const [minimum, setMinimum] = useState(Number.isFinite(initialView.minimum)?Math.max(1,initialView.minimum):1);
   const [association,setAssociation]=useState<'frequency'|'pmi'>('frequency');
@@ -143,10 +150,11 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
         )
         .slice(0, 30)
     : [];
+  useEffect(()=>setRelationPage(0),[focus,minimum,association]);
   const relations = [...eligibleEdges]
-    .filter((e) => String(e.source) === focus || String(e.target) === focus)
-    .sort((a,b)=>association==='pmi' ? (b.pmi??-Infinity)-(a.pmi??-Infinity) : b.weight-a.weight);
-  const caption = `Plataforma: ${platform || "todas"} · Tipo: ${interaction || "todos"} · Vizinhança: ${neighbors && focus ? "sim" : "não"} · ${nodes.length} de ${data.nodes?.length || 0} nós · ${edges.length} de ${data.edges?.length || 0} arestas · peso mínimo ${minimum}${focus ? " · destaque: " + labels.get(focus) : ""}`;
+    .filter(e=>(data.directed||e.weight>=minimum)&&(String(e.source)===focus||String(e.target)===focus))
+    .sort((a,b)=>sort.dir*(sort.key==="word"?other(a).localeCompare(other(b),"pt-BR"):(a[sort.key]??-Infinity)-(b[sort.key]??-Infinity)));
+  const caption = !data.directed?"Mostrando "+nodes.length+" das "+data.nodes.length.toLocaleString("pt-BR")+" palavras e "+edges.length+" das "+(data.edges?.length||0).toLocaleString("pt-BR")+" ligações.":`Plataforma: ${platform || "todas"} · Tipo: ${interaction || "todos"} · Vizinhança: ${neighbors && focus ? "sim" : "não"} · ${nodes.length} de ${data.nodes?.length || 0} nós · ${edges.length} de ${data.edges?.length || 0} arestas · peso mínimo ${minimum}${focus ? " · destaque: " + labels.get(focus) : ""}`;
   return (
     <>
       <div className="network-search">
@@ -211,7 +219,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
             }
           />
         </label>
-        {!data.directed&&data.display_edges&&<label>Ordenar associações<select value={association} onChange={(e)=>setAssociation(e.target.value as 'frequency'|'pmi')}><option value="frequency">Frequência</option><option value="pmi">PMI</option></select></label>}
+        {!data.directed&&data.display_edges&&<label>Ordenar associações<select value={association} onChange={(e)=>{setAssociation(e.target.value as 'frequency'|'pmi');setSort({key:e.target.value==="frequency"?"weight":"pmi",dir:-1})}}><option value="frequency">Frequência</option><option value="pmi">PMI</option></select></label>}
         <label>
           Destacar termo
           <select
@@ -238,6 +246,12 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
           : "· Todos os nós têm a mesma cor; não há comunidades calculadas"}
         . Seleção inclui o nó buscado no limite visual.
       </p>
+      <div className="inline">
+        <button className="text-button" onClick={()=>setZoom(Math.min(5,zoom+.5))}>Ampliar rede</button>
+        <button className="text-button" onClick={()=>setZoom(Math.max(1,zoom-.5))}>Reduzir rede</button>
+        <button className="text-button" onClick={()=>{setZoom(1);setPan([0,0])}}>Centralizar</button>
+        <small>{zoom*100}% · Arraste o fundo para mover a rede.</small>
+      </div>
       <svg
         ref={(el) => {
           if (el) {
@@ -246,7 +260,20 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
           }
         }}
         data-export-svg
-        viewBox="0 0 780 540"
+        viewBox={[390-390/zoom+pan[0],270-270/zoom+pan[1],780/zoom,540/zoom].join(" ")}
+        style={{maxHeight:"none",touchAction:"none",cursor:"grab"}}
+        onPointerDown={e=>{
+          if((e.target as Element).closest('[role="button"]'))return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current=[e.clientX,e.clientY,...pan];
+        }}
+        onPointerMove={e=>{
+          if(!drag.current)return;
+          const [x,y,px,py]=drag.current;
+          const scale=780/e.currentTarget.clientWidth/zoom;
+          setPan([px+(x-e.clientX)*scale,py+(y-e.clientY)*scale]);
+        }}
+        onLostPointerCapture={()=>{drag.current=null}}
         role="group"
         aria-label={
           data.directed
@@ -340,7 +367,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
               >
                 <title>{label}</title>
               </circle>
-              {(i < 6 || focus === String(n.id)) && (
+              {(i < 6 || connected.has(String(n.id))) && (
                 <text
                   x={p.x}
                   y={p.y - size - 10}
@@ -352,7 +379,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
                   strokeWidth="4"
                   paintOrder="stroke"
                 >
-                  {label.length > 23 ? label.slice(0, 21) + "…" : label}
+                  {label.length > 23 && !connected.has(String(n.id)) ? label.slice(0, 21) + "…" : label}
                 </text>
               )}
             </g>
@@ -364,10 +391,10 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
           <>
             <strong>{active.label || active.id}</strong>
             <span>
-              {active.platform || "Termo"} · ID: {active.id} · {active.identity_basis || "Identificação registrada no resultado"} ·{" "}
+              {data.directed&&<>{active.platform} · ID: {active.id} · {active.identity_basis} · </>}
               {data.directed
                 ? `Entrada ${active.in_degree} · Saída ${active.out_degree} · Grau ponderado ${active.weighted_degree}`
-                : `Frequência ${active.frequency ?? active.weight ?? "—"}`}
+                : `Ocorrências ${active.frequency ?? active.weight ?? "—"}`}
             </span>
             <button className="text-button" onClick={() => setFocus("")}>
               Limpar destaque
@@ -386,16 +413,16 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
           <h4>Relações de {active.label || active.id}</h4>
           <p>
             {relations.length} vínculos do tipo selecionado, inclusive fora da
-            figura. O peso mínimo visual não filtra esta tabela. {!data.directed && 'Peso conta coocorrências. PMI compara a associação observada com a esperada se os termos fossem independentes.'}
+            figura. {!data.directed && "O peso mínimo da rede também vale para a tabela."} {!data.directed && 'Peso conta coocorrências. PMI compara a associação observada com a esperada se os termos fossem independentes.'}
           </p>
           <ScrollableRegion className="result-table-scroll" label="Relações do nó">
             <table>
               <thead>
                 <tr>
-                  <th>{data.directed?'Origem':'Palavra 1'}</th>
-                  <th>{data.directed?'Destino':'Palavra 2'}</th>
-                  <th title="Número de coocorrências ou interações">Peso</th>
-                  {!data.directed&&data.display_edges&&<th>PMI</th>}
+                  {data.directed?<><th>Origem</th><th>Destino</th></>:<th>{heading("word","Palavra associada")}</th>}
+                  <th>{heading("weight","Peso")}</th>
+                  {!data.directed&&data.display_edges&&<th>{heading("pmi","PMI")}</th>}
+                  {!data.directed&&<th>Leitura</th>}
                 </tr>
               </thead>
               <tbody>
@@ -403,10 +430,10 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
                   .slice(relationPage * 10, relationPage * 10 + 10)
                   .map((e, i) => (
                     <tr key={i}>
-                      <td>{labels.get(String(e.source)) || e.source}</td>
-                      <td>{labels.get(String(e.target)) || e.target}</td>
+                      {data.directed?<><td>{labels.get(String(e.source)) || e.source}</td><td>{labels.get(String(e.target)) || e.target}</td></>:<td>{other(e)}</td>}
                       <td>{e.weight}</td>
-                      {!data.directed&&data.display_edges&&<td>{typeof e.pmi==='number'?e.pmi:'—'}</td>}
+                      {!data.directed&&data.display_edges&&<td>{typeof e.pmi==='number'?e.pmi.toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:2}):'—'}</td>}
+                      {!data.directed&&<td><button className="text-button" onClick={()=>onPair?.(focus,other(e))}>Ver textos com estas duas palavras</button></td>}
                     </tr>
                   ))}
               </tbody>

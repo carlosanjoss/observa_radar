@@ -471,7 +471,7 @@ test("textos de tópico têm paginação independente do corpus", async ({
   await page.goto("/analyses/topic-run");
   await page.getByRole("button", { name: "Tópicos", exact: true }).click();
   await page.getByRole("button", { name: /^Tópico 1\b/ }).press("Enter");
-  await expect(page.getByRole("heading", { name: "Tópico 1", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Tópico 1 · teste", exact: true })).toBeFocused();
   await expect(page.getByRole("status").filter({ hasText: "documentos atribuídos a este tópico" })).toBeVisible();
   await expect(
     page.getByText("Texto da primeira página", { exact: true }),
@@ -612,7 +612,7 @@ test("início atualizado e navegação móvel com fechamento por Escape", async 
   await authenticated(page);
   await page.goto("/dashboard");
   await expect(
-    page.getByRole("heading", { name: "Suas bases de pesquisa" }),
+    page.getByRole("heading", { name: "Suas bases de dados" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "O que você quer investigar?" }),
