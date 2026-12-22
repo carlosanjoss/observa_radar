@@ -492,14 +492,26 @@ export function Results({ id, user }: { id: string; user: User }) {
       active = false;
     };
   }, [id, topic, topicPage,topicFilters]);
+  const [oldForms,setOldForms]=useState<any>(null);
+  const [formsError,setFormsError]=useState("");
+  const lexicalRows=result?.result?.terms||result?.data?.terms||result?.terms;
+  useEffect(()=>{
+    let live=true;
+    setOldForms(null);setFormsError("");
+    if(run?.analysis_type==="lexical"&&["lemma","stem"].includes(run.parameters?.normalization)&&lexicalRows?.length&&!lexicalRows[0].forms){
+      api("/analyses/"+id+"/lexical-forms").then(forms=>{if(live)setOldForms(forms)}).catch(e=>{if(live)setFormsError(e.message)});
+    }
+    return ()=>{live=false};
+  },[id,run?.analysis_type,run?.parameters?.normalization,lexicalRows]);
   if (!run)
     return (
       <>{error ? <Notice>{error}</Notice> : <Loader2 className="spin" />}</>
     );
   const stored = result?.result || result?.data || result || {};
   const validation=(t:any)=>[...(run.validations||[])].filter(v=>String(v.topic_id)===String(t.id??t.topic_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0];
-  const topicName=(t:any)=>validation(t)?.human_label || (Number(t.id??t.topic_id)===-1?"Sem tópico":["Tópico "+(Number(t.id??t.topic_id)+1),(t.terms||[]).slice(0,3).map((w:any)=>w.term).join(", ")].filter(Boolean).join(" · "));
+  const topicName=(t:any)=>validation(t)?.human_label || t.topic_name || (Number(t.id??t.topic_id)===-1?"Sem tópico":["Tópico "+(Number(t.id??t.topic_id)+1),(t.terms||[]).slice(0,3).map((w:any)=>w.term).join(", ")].filter(Boolean).join(" · "));
   const data = {analysis_type:run.analysis_type,...stored, analysis_id:id, applied_filters:run.filters, topics:stored.topics?.map((t:any)=>({...t,topic_name:topicName(t),algorithmic_topic:topicName(t),interpretation:validation(t)?.human_interpretation||""}))};
+  if(oldForms&&data.terms)data.terms=data.terms.map((t:any)=>({...t,forms:oldForms[t.term]}));
   const topics = data.topics || [];
   if(topics.length&&data.topic_crossings){
     const names=new Map(topics.map((t:any)=>[String(t.id??t.topic_id),t.algorithmic_topic]));
@@ -838,33 +850,6 @@ export function Results({ id, user }: { id: string; user: User }) {
               <>
                 {tab === "Tópicos" && <span className="eyebrow">RESULTADO DO MODELO</span>}
                 <h2 ref={topicHeading} tabIndex={-1}>{topicName(topic)}</h2>
-                {tab==="Tópicos" && <>
-                <p>
-                  {topic.count ?? "—"} documentos ·{" "}
-                  {topic.proportion != null
-                    ? `${(topic.proportion * 100).toFixed(1)}% do corpus`
-                    : ""}
-                </p>
-                <TopicWords key={topic.id??topic.topic_id} topic={topic} method={run.analysis_type}/>
-                <details>
-                  <summary>Detalhes computacionais do tópico</summary>
-                  <pre>{JSON.stringify(topic, null, 2)}</pre>
-                </details></>}
-                <h3>Textos associados</h3>
-                <p>{run.analysis_type==="lda"?"O peso indica a proporção estimada do tópico no texto.":"O peso mede a força de associação ao agrupamento original, quando registrada."}</p>
-                <TopicFilters topic={{...topic,algorithmic_topic:topicName(topic),interpretation:validation(topic)?.human_interpretation}} data={data} filters={topicFilters} marks={marks} change={v=>{setTopicFilters(v);setTopicPage(1)}}/>
-                <p role="status">
-                  {topicLoading ? "Carregando textos do tópico…" : topicTotal === null ?
-                    "Contagem do tópico indisponível." : `${formatNumber(topicTotal)} documentos atribuídos a este tópico. Consulte os exemplos antes de nomeá-lo.`}
-                </p>
-                {!topicLoading && topicTotal !== null && (
-                  <DocumentList rows={topicDocs} marks={marks} onMark={mark} disabled={!marksReady}/>
-                )}
-                <Pagination
-                  page={topicPage}
-                  setPage={setTopicPage}
-                  next={!topicLoading && topicTotal !== null && topicPage * 20 < topicTotal}
-                />
                 {<><span className="eyebrow">INTERPRETAÇÃO HUMANA</span>
                 <h3>Interpretações registradas</h3>
                 {(run.validations || [])
@@ -882,7 +867,8 @@ export function Results({ id, user }: { id: string; user: User }) {
                       </small>
                     </blockquote>
                   ))}
-                <h3>Registre sua leitura</h3>
+                <h3>Nomeie o tópico e registre sua leitura</h3>
+                <p>O nome salvo aparece nos gráficos e nas tabelas deste estudo.</p>
                 <p>
                   Autoria: {user.name}. A interpretação será registrada
                   separadamente do resultado do modelo.
@@ -908,7 +894,7 @@ export function Results({ id, user }: { id: string; user: User }) {
                       await post(
                         `/analyses/${id}/topics/${topic.topic_id ?? topic.id}/validation`,
                         {
-                          human_label: label,
+                          human_label: label.trim(),
                           human_interpretation: interpretation,
                         },
                       );
@@ -921,6 +907,34 @@ export function Results({ id, user }: { id: string; user: User }) {
                 >
                   Salvar interpretação
                 </Button></>}
+                {tab==="Tópicos" && <>
+                <p>
+                  {topic.count==null?"—":formatNumber(topic.count)} documentos ·{" "}
+                  {topic.proportion != null
+                    ? `${(topic.proportion * 100).toFixed(1)}% do corpus`
+                    : ""}
+                </p>
+                <TopicWords key={topic.id??topic.topic_id} topic={topic} method={run.analysis_type}/>
+                <details>
+                  <summary>Detalhes computacionais do tópico</summary>
+                  <pre>{JSON.stringify(topic, null, 2)}</pre>
+                </details></>}
+                <h3>Textos associados</h3>
+                <p>{run.analysis_type==="lda"?"O peso indica a proporção estimada do tópico no texto.":"O peso mede a força de associação ao agrupamento original, quando registrada."}</p>
+                <TopicFilters topic={{...topic,algorithmic_topic:topicName(topic),interpretation:validation(topic)?.human_interpretation}} data={data} filters={topicFilters} marks={marks} change={v=>{setTopicFilters(v);setTopicPage(1)}}/>
+                <p role="status">
+                  {topicLoading ? "Carregando textos do tópico…" : topicTotal === null ?
+                    "Contagem do tópico indisponível." : `${formatNumber(topicTotal)} documentos atribuídos a este tópico. Consulte os exemplos antes de nomeá-lo.`}
+                </p>
+                {!topicLoading && topicTotal !== null && (
+                  <DocumentList rows={topicDocs} marks={marks} onMark={mark} disabled={!marksReady}/>
+                )}
+                <Pagination
+                  page={topicPage}
+                  setPage={setTopicPage}
+                  next={!topicLoading && topicTotal !== null && topicPage * 20 < topicTotal}
+                />
+
               </>
             ) : (
               <Empty
@@ -931,6 +945,7 @@ export function Results({ id, user }: { id: string; user: User }) {
           </>
         ) : run.status === "completed" && viewReady && result ? (
           <>
+          {formsError&&<Notice>{formsError}</Notice>}
           {topics.length>0&&<TopicReview data={data} overview onSelect={t=>{setTab("Tópicos");selectTopic(t)}}/>}
           {data.regrouping&&<p className="scientific-note">Tópicos agrupados sem novo treinamento. Os pesos por texto vêm da atribuição original. Repetir configuração executa o modelo original, sem aplicar esta fusão.</p>}
           {run.analysis_type==="lexical"&&ignoredTerm&&<div className="notice" role="status"><span>Termo selecionado: <strong>{ignoredTerm}</strong>. O recálculo criará uma nova análise com o mesmo corpus preservado.</span><Button disabled={rerunBusy||!run.execution?.snapshot_id} onClick={async()=>{setRerunBusy(true);setError("");try{const stopwords=[...new Set([...(run.parameters?.stopwords||[]),ignoredTerm])];const created=await post("/analyses",{name:(run.name+" · sem "+ignoredTerm).slice(0,200),dataset_id:run.dataset_id,source_analysis_id:run.id,analysis_type:"lexical",filters:run.filters,parameters:{...run.parameters,stopwords},stopwords});router.push("/analyses/"+created.id);}catch(e:any){setError(e.message);}finally{setRerunBusy(false);}}}>Ignorar e recalcular</Button><button className="text-button" onClick={()=>setIgnoredTerm("")}>Cancelar</button></div>}

@@ -1,8 +1,9 @@
 "use client";
+import {api} from "@/lib/api";
 import { ScrollableRegion } from "./scrollable-region";
 import {CrossTable,TimeBreakdown,Occurrences,periodLabel} from './research-panels';
 import {TopicCrossing} from "./topic-panels";
-import {PanelTools,DictionarySummary,percent} from "./panel-tools";
+import {completeTable,formHint,PanelTools,DictionarySummary,percent} from "./panel-tools";
 import {TopicDiagnostics} from "./topic-diagnostics";
 import ResultIntegrity from './result-integrity';
 import {scalingQuality} from '@/lib/result-quality';
@@ -88,7 +89,7 @@ function Bars({
   signed = false, ordered=false, unit="Quantidade", base,
   onSelect,
 }: {
-  rows: { name: string; value: number; key?:string }[];
+  rows: { name: string; value: number; key?:string; forms?:Record<string,number> }[];
   limit?: number;
   signed?: boolean; ordered?:boolean;unit?:string;base?:number;
   onSelect?: (key: string, label: string) => void;
@@ -134,7 +135,7 @@ function Bars({
                 const label = String(payload.value);
                 const lines = axisLabelLines(label);
                 return <text x={x} y={y} textAnchor="end" fill="#35435d" fontSize={12} fontFamily="monospace" role="img" aria-label={label}>
-                  <title>{label}</title>
+                  <title>{formHint(shown.find(r=>r.name===label)?.forms)||label}</title>
                   {lines.map((line, i) => <tspan key={i} x={x} dy={i === 0 ? 4 - (lines.length - 1) * 7 : 14}>{line}</tspan>)}
                 </text>;
               }}
@@ -146,8 +147,8 @@ function Bars({
                 borderRadius: 10,
                 fontSize: 12,
               }}
-              formatter={(v: any) => [
-                formatNumber(Number(v)),
+              formatter={(v: any,_name:any,item:any) => [
+                [formatNumber(Number(v)),formHint(item.payload?.forms)].filter(Boolean).join(" · "),
                 signed ? "Posição" : unit,
               ]}
             />
@@ -185,7 +186,7 @@ function Bars({
             : "Consultar valores em tabela"}
         </summary>
         <ScrollableRegion className="result-table-scroll" label="Distribuição de tópicos">
-          <table>
+          <table ref={completeTable(()=>sorted.map(r=>({Item:r.name,[signed?"Posição":unit]:r.value,...(base?{Percentual:percent(r.value/base)}:{}),...(r.forms?{Formas:formHint(r.forms)}:{})})))}>
             <thead>
               <tr>
                 <th>Item</th>
@@ -196,7 +197,7 @@ function Bars({
             <tbody>
               {sorted.slice(currentPage*20,currentPage*20+20).map((r, i) => (
                 <tr key={r.name + i}>
-                  <th>{r.name}</th>
+                  <th title={formHint(r.forms)}>{r.name}</th>
                   <td>{formatNumber(r.value)}{base?" ("+percent(r.value/base)+")":""}</td>
                   {onSelect && (
                     <td>
@@ -272,7 +273,7 @@ function WordCloud({ terms,onSelect }: { terms: any[];onSelect?:(term:string)=>v
                   fill="#176359"
                 >
                   <title>
-                    {t.term}: {t.frequency}
+                    {t.term}: {t.frequency} {formHint(t.forms)}
                   </title>
                   {t.term}
                 </text>
@@ -316,7 +317,7 @@ function ResultTable({
         />
       </label>
       <ScrollableRegion className="result-table-scroll" label="Distribuição no corpus">
-        <table>
+        <table ref={completeTable(()=>filtered.map(r=>Object.fromEntries(columns.map(([k,title])=>[title,r[k]]))))}>
           <thead>
             <tr>
               {columns.map(([key, title]) => (
@@ -398,6 +399,19 @@ export default function ResultCharts({
     (a, b) => b.frequency - a.frequency,
   );
   const filteredTerms = terms;
+  const [hideOutliers,setHideOutliers]=useState(false);
+  const exclude=hideOutliers&&data.analysis_type==="bertopic";
+  const plotted=(data.topics||[]).filter((t:any)=>!exclude||Number(t.id??t.topic_id)!==-1);
+  const size=plotted.reduce((n:number,t:any)=>n+t.count,0);
+  const [legacy,setLegacy]=useState<any>();
+  useEffect(()=>{
+    setLegacy(undefined);
+    if(data.analysis_type!=="concordance"||data.occurrence_summary||!data.indexed_occurrences)return;
+    let live=true;
+    api("/analyses/"+data.analysis_id+"/occurrences?summary=true&page_size=1").then(r=>{if(live)setLegacy(r.occurrence_summary)}).catch(()=>{if(live)setLegacy(null)});
+    return ()=>{live=false};
+  },[data.analysis_id,data.analysis_type,data.indexed_occurrences,data.occurrence_summary]);
+  const summary=data.occurrence_summary||legacy;
   return (
     <>
       <div className="visual-toolbar">
@@ -596,7 +610,7 @@ export default function ResultCharts({
                         })
                     : undefined)
                 }
-                rows={filteredTerms.map((t) => ({ name: t.term, value: t.frequency }))}
+                rows={filteredTerms.map((t) => ({ name: t.term, value: t.frequency, forms:t.forms }))}
                 limit={limit}
               />
             </Card>
@@ -606,21 +620,37 @@ export default function ResultCharts({
           {data.topic_diagnostics && <Card wide id="topic-diagnostics" title="Diagnóstico dos tópicos">
             <TopicDiagnostics quality={data.topic_diagnostics} data={data} onInspect={id=>onExplore?.({dimension:"topic",value:String(id),label:data.topics.find((t:any)=>t.id===id)?.algorithmic_topic})}/>
           </Card>}
-          <Card wide id="topics" title="Documentos por tópico" caption={"Documentos elegíveis: "+formatNumber(data.eligible_documents??data.total??0)}>
+          {data.analysis_type==="bertopic"&&data.topics.some((t:any)=>Number(t.id??t.topic_id)===-1)&&<label className="radar-check chart-wide"><input type="checkbox" checked={exclude} onChange={e=>setHideOutliers(e.target.checked)}/>Ocultar “Sem tópico” nos gráficos e recalcular percentuais</label>}
+          <Card wide id="topics" title="Documentos por tópico" caption={(exclude?"Documentos com tópico: ":"Documentos elegíveis: ")+formatNumber(size)}>
             <div className="matrix-scroll"><table className="matrix"><thead><tr><th>Tópico</th><th>Documentos</th><th>Proporção</th></tr></thead>
-            <tbody>{[...data.topics].sort((a,b)=>b.count-a.count).map((t:any)=><tr key={t.id??t.topic_id}><th><button className="text-button" aria-label={"Ver textos de "+t.algorithmic_topic} onClick={()=>onExplore?.({dimension:"topic",value:String(t.id??t.topic_id),label:t.algorithmic_topic})}>{t.algorithmic_topic}</button></th><td>{formatNumber(t.count)}</td><td>{percent(t.proportion)}<meter aria-label={t.algorithmic_topic} value={t.proportion} max={1}/></td></tr>)}</tbody></table></div>
+            <tbody>{[...plotted].sort((a,b)=>b.count-a.count).map((t:any)=><tr key={t.id??t.topic_id}><th><button className="text-button" aria-label={"Ver textos de "+t.algorithmic_topic} onClick={()=>onExplore?.({dimension:"topic",value:String(t.id??t.topic_id),label:t.algorithmic_topic})}>{t.algorithmic_topic}</button></th><td>{formatNumber(t.count)}</td><td>{percent((t.count/(size||1)))}<meter aria-label={t.algorithmic_topic} value={(t.count/(size||1))} max={1}/></td></tr>)}</tbody></table></div>
           </Card>
-          {Object.entries(data.topic_crossings||{}).map(([dim,rows])=>Array.isArray(rows)&&rows.length>0&&<Card wide key={dim} id={"topic-"+dim} title={"Tópicos por "+({platform:"plataforma",layer2:"tipo de preconceito",day:"dia"} as any)[dim]}><TopicCrossing data={data} dimension={dim} rows={rows}/></Card>)}
+          {Object.entries(data.topic_crossings||{}).map(([dim,rows])=>Array.isArray(rows)&&rows.length>0&&<Card wide key={dim} id={"topic-"+dim} title={"Tópicos por "+({platform:"plataforma",layer2:"tipo de preconceito",day:"dia"} as any)[dim]}><TopicCrossing key={String(exclude)} data={{...data,topics:plotted,exclude}} dimension={dim} rows={rows.filter(r=>!exclude||Number(r.topic_id)!==-1)}/></Card>)}
         </>}
         {data.analysis_type === 'concordance' && (
           <>
           <Card
             id="concordance"
             title={`Concordância · “${data.target_term}”`}
-            caption={`${data.total_matches} ocorrências · janela de ±${data.window} palavras`}
+            caption={`${formatNumber(data.total_matches)} ocorrências em ${formatNumber(data.documents_with_target??0)} textos · janela de ±${data.window} palavras`}
           >
+            {summary&&<p><strong>Por forma no recorte</strong> · {Object.entries(summary.forms).map(([form,n])=>form+": "+formatNumber(Number(n))).join(" · ")}</p>}
+            {legacy===null&&<p>Resumo por forma indisponível para esta execução.</p>}
             <Occurrences data={data}/>
           </Card>
+          {summary&&(["day","platform","layer2"] as const).map(key=>{
+            const rows=Object.entries(summary[key]||{}).sort(([a],[b])=>a.localeCompare(b)).map(([value,n])=>({name:key==="day"?periodLabel(value):researchLabel(value),value:Number(n)}));
+            return rows.length>0&&<Card key={key} id={"occ-"+key} title={"Ocorrências por "+({day:"dia",platform:"plataforma",layer2:"tipo de preconceito"})[key]} caption={key==="layer2"?"Uma ocorrência pode ter vários tipos.":"Todas as formas no recorte."}>
+              {key==="day"?<>
+                <ResponsiveContainer width="100%" height={290}><AreaChart data={rows.filter(r=>r.name!=="Sem data")} margin={{bottom:24,left:12}}>
+                  <XAxis dataKey="name" label={{value:"Dia",position:"insideBottom",offset:-12}}/>
+                  <YAxis allowDecimals={false} label={{value:"Ocorrências",angle:-90,position:"insideLeft"}}/>
+                  <Tooltip/><Area type="linear" name="Ocorrências" dataKey="value" stroke="#10655e" fill="#bde6dc" dot isAnimationActive={false}/>
+                </AreaChart></ResponsiveContainer>
+                <details><summary>Consultar ocorrências por data</summary><ResultTable rows={rows} columns={[["name","Dia"],["value","Ocorrências"]]}/></details>
+              </>:<Bars unit="Ocorrências" rows={rows} limit={limit}/>}
+            </Card>
+          })}
           <Card id="collocations" title="Colocações" caption="A frequência mede ocorrências na janela. O logDice mede a associação por documentos.">
             <ResultTable rows={data.collocates||[]} columns={[["term","Palavra"],["frequency","Ocorrências"],["logdice","logDice"]]}/>
           </Card>

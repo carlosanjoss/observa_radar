@@ -1,4 +1,5 @@
 "use client";
+import {completeTable,formHint} from "./panel-tools";
 import { ScrollableRegion } from "./scrollable-region";
 import { useRef, useId, useMemo, useState, useEffect } from "react";
 
@@ -365,7 +366,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
                 stroke="#fff"
                 strokeWidth="2"
               >
-                <title>{label}</title>
+                <title>{formHint(data.terms?.find((t:any)=>t.term===label)?.forms)||label}</title>
               </circle>
               {(i < 6 || connected.has(String(n.id))) && (
                 <text
@@ -416,7 +417,7 @@ export default function NetworkChart({ data,initialView={},onViewChange,onIgnore
             figura. {!data.directed && "O peso mínimo da rede também vale para a tabela."} {!data.directed && 'Peso conta coocorrências. PMI compara a associação observada com a esperada se os termos fossem independentes.'}
           </p>
           <ScrollableRegion className="result-table-scroll" label="Relações do nó">
-            <table>
+            <table ref={completeTable(()=>relations.map(e=>({Origem:labels.get(String(e.source))||e.source,Destino:labels.get(String(e.target))||e.target,Peso:e.weight,PMI:e.pmi}))) }>
               <thead>
                 <tr>
                   {data.directed?<><th>Origem</th><th>Destino</th></>:<th>{heading("word","Palavra associada")}</th>}

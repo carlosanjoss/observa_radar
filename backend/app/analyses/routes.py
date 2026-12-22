@@ -311,10 +311,32 @@ def topic_documents(analysis_id: str,topic_id: str,page: int=1,page_size: int=20
     return {'total':len(ids),'items':[public_document(r) for r in adapter.records(filters,limit=page_size)],'page':page,'page_size':page_size}
 
 
+@router.get('/api/analyses/{analysis_id}/lexical-forms')
+def lexical_forms(analysis_id: str, user: User=Depends(current_user), db: Session=Depends(get_db)):
+    from collections import Counter
+    from .lexical import tokenizer
+    from .snapshots import snapshot_id, batches
+    run = analysis_access(db,user,analysis_id)
+    if run.analysis_type != 'lexical' or run.status != 'completed':
+        raise HTTPException(409,'A consulta exige uma análise léxica concluída.')
+    identifier = snapshot_id(db,run)
+    if not identifier:
+        raise HTTPException(409,'Não há recorte preservado para recuperar as formas.')
+    terms = run.result.get('terms',[])
+    forms = {t['term']:Counter() for t in terms}
+    prepare = tokenizer(run.parameters,forms)
+    for batch in batches(db,identifier):
+        for row in batch:
+            prepare(row.get('text'))
+    if any(sum(forms[t['term']].values()) != t['frequency'] for t in terms):
+        raise HTTPException(409,'A contagem atual difere da original. Refaça a análise para consultar as formas.')
+    return {term:dict(counter.most_common()) for term,counter in forms.items()}
+
+
 @router.get('/api/analyses/{analysis_id}/occurrences')
 def occurrences(analysis_id: str, page: int=Query(1,ge=1), page_size: int=Query(20,ge=1,le=100),
                 platform: str='', order: Literal['source','platform','date','left','right','random']='source',
-                category:str='', term:str='', start:date|None=None, end:date|None=None,
+                category:str='', term:str='', start:date|None=None, end:date|None=None, summary:bool=False,
                 user: User=Depends(current_user), db: Session=Depends(get_db)):
     from app.models.entities import ConcordanceOccurrence as Occurrence
     analysis = analysis_access(db,user,analysis_id)
@@ -346,6 +368,13 @@ def occurrences(analysis_id: str, page: int=Query(1,ge=1), page_size: int=Query(
         query = query.where(func.coalesce(Occurrence.example['matched'].as_string(),
                             func.lower(Occurrence.example['term'].as_string()))==term.casefold())
     total = db.scalar(select(func.count()).select_from(query.subquery()))
+    extra = {}
+    if summary:
+        from .concordance import OccurrenceSummary
+        stats = OccurrenceSummary(str(zone))
+        for item in db.scalars(query.execution_options(yield_per=500)):
+            stats.add(item)
+        extra['occurrence_summary'] = stats.groups
     if order == 'random':
         from sqlalchemy import BigInteger, cast
         query = query.order_by((cast(Occurrence.position,BigInteger) * 1103515245 + 12345) % 2147483647)
@@ -355,7 +384,7 @@ def occurrences(analysis_id: str, page: int=Query(1,ge=1), page_size: int=Query(
         query = query.order_by(order_field.asc().nulls_last())
     query = query.order_by(Occurrence.position).offset((page-1)*page_size).limit(page_size)
     from app.analyses.units import public_occurrence
-    return {'items': [public_occurrence(row) for row in db.scalars(query)], 'total':total, 'page':page, 'page_size':page_size}
+    return {**extra,'items': [public_occurrence(row) for row in db.scalars(query)], 'total':total, 'page':page, 'page_size':page_size}
 
 
 @router.get('/api/analyses/{analysis_id}/export')

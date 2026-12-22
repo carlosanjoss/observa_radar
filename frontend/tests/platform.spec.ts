@@ -730,3 +730,52 @@ test("cliques repetidos enviam uma análise e é possível tentar outra vez apó
   await expect(page).toHaveURL(/\/analyses\/test-run$/);
   expect(submissions).toBe(2);
 });
+
+test("importa dicionário TXT e seleciona coluna do CSV sem perder a lista",async({page})=>{
+  await authenticated(page);
+  await page.goto("/analyses/new?method=dictionary");
+  await page.getByLabel("Dataset",{exact:true}).selectOption("test-dataset");
+  const next=page.getByRole("button",{name:"Próximo",exact:true});
+  await next.click();await next.click();
+  const file=page.getByLabel("Importar lista (TXT ou CSV)");
+  await file.setInputFiles({name:"lista.txt",mimeType:"text/plain",buffer:Buffer.from("ação\ncidade")});
+  await page.getByText("Adicionar à lista sem duplicar").click();
+  await file.setInputFiles({name:"lista.csv",mimeType:"text/csv",buffer:Buffer.from('id;termo\r\n1;"classe social"\r\n2;Cidade')});
+  await expect(page.getByLabel("Coluna de termos")).toHaveValue("1");
+  await page.getByText("Adicionar à lista sem duplicar").click();
+  await expect(page.getByLabel("Termos do dicionário")).toHaveValue("ação\ncidade\nclasse social");
+});
+
+for(const method of ["lexical","concordance","bertopic"]){
+  test("parâmetros acessíveis de "+method,async({page})=>{
+    await authenticated(page);
+    await page.goto("/analyses/new?method="+method);
+    await page.getByLabel("Dataset",{exact:true}).selectOption("test-dataset");
+    const next=page.getByRole("button",{name:"Próximo",exact:true});
+    await next.click();await next.click();
+    if(method==="bertopic"){
+      const field=page.getByLabel("Revisão exata do modelo de embeddings");
+      await expect(field).toBeHidden();
+      await page.getByText("Avançado (reprodutibilidade)").click();
+      await expect(field).toHaveAttribute("readonly","");
+      return;
+    }
+    if(method==="lexical"){
+      await expect(page.locator(".sample-vocabulary")).toHaveCount(0);
+      await page.locator("details").filter({hasText:"Sugerir palavras do recorte"}).last().locator("summary").first().click();
+      await expect(page.getByLabel("Palavras para copiar")).toBeVisible();
+    }
+    for(const width of [1440,390]){
+      await page.setViewportSize({width,height:900});
+      const checks=page.locator("label.radar-check:visible");
+      expect(await checks.count()).toBeGreaterThanOrEqual(method==="lexical"?2:1);
+      for(const check of await checks.all()){
+        const delta=await check.evaluate(el=>{
+          const a=el.getBoundingClientRect(),b=el.querySelector("input")!.getBoundingClientRect();
+          return Math.abs(a.top+a.height/2-b.top-b.height/2);
+        });
+        expect(delta).toBeLessThan(3);
+      }
+    }
+  });
+}

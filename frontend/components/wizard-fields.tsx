@@ -44,15 +44,64 @@ export function FilterChoices({meta, filters, onChange}:{
 }
 
 type Dictionary = {name:string; terms:string[]};
+function dictionaryRows(text:string, csv:boolean){
+  const lines=text.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
+  if(!csv)return lines.split("\n").map(v=>[v.trim()]).filter(r=>r[0]);
+  const header=lines.trimStart().split("\n")[0].replace(/"(?:[^"]|"")*"/g,"");
+  const sep=[";",",","\t"].sort((a,b)=>header.split(b).length-header.split(a).length)[0];
+  const rows:string[][]=[];
+  let row:string[]=[],cell="",quoted=false;
+  for(let i=0;i<=lines.length;i++){
+    const c=lines[i]??"\n";
+    if(c==='"'&&(quoted||!cell.trim())){
+      if(quoted&&lines[i+1]==='"'){cell+='"';i++}
+      else quoted=!quoted;
+    }else if(!quoted&&(c===sep||c==="\n")){
+      row.push(cell.trim());cell="";
+      if(c==="\n"){if(row.some(Boolean))rows.push(row);row=[]}
+    }else cell+=c;
+  }
+  if(quoted)throw Error("Confira as aspas do arquivo CSV.");
+  return rows;
+}
+
 function TermInput({terms,onChange}:{terms:string[];onChange:(terms:string[])=>void}) {
   const [raw,setRaw]=useState(terms.join("\n"));
-  return <Field label="Termos do dicionário">
+  const [rows,setRows]=useState<string[][]>([]),[column,setColumn]=useState(0),[header,setHeader]=useState(false);
+  const [status,setStatus]=useState("");
+  async function load(file:File){
+    setRows([]);setStatus("");
+    try{
+      if(!/\.(txt|csv)$/i.test(file.name))throw Error("Escolha um TXT ou CSV.");
+      const parsed=dictionaryRows(new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer()),/\.csv$/i.test(file.name));
+      if(!parsed.length)throw Error("Arquivo vazio.");
+      const index=parsed[0].findIndex(v=>/^(termos?|palavras?|expressões|expressão|terms?|keywords?)$/i.test(v));
+      setRows(parsed);setHeader(index>=0);setColumn(Math.max(0,index));
+    }catch(e){setStatus(e instanceof TypeError?"Salve o arquivo em UTF-8.":(e as Error).message)}
+  }
+  const incoming=rows.slice(header?1:0).map(r=>r[column]?.toLocaleLowerCase("pt-BR")).filter(Boolean);
+  function merge(){
+    if(incoming.some(t=>/[,;\n]/.test(t)||t.length>200))return setStatus("Use um termo por célula, sem vírgula ou ponto e vírgula, com até 200 caracteres.");
+    const next=[...new Set([...terms,...incoming])];
+    if(next.length>500)return setStatus("A lista ultrapassa 500 termos. Escolha uma coluna menor.");
+    setRaw(next.join("\n"));onChange(next);setRows([]);setStatus((next.length-terms.length)+" novos termos adicionados.");
+  }
+  return <><Field label="Termos do dicionário">
     <textarea rows={4} value={raw} onChange={e=>{
       setRaw(e.target.value);
       onChange([...new Set(e.target.value.split(/[\n,;]+/u).map(t=>t.trim().toLocaleLowerCase("pt-BR")).filter(Boolean))]);
     }} placeholder="Um termo ou expressão por linha, vírgula ou ponto e vírgula"/>
     <small>{terms.length} {terms.length===1?"termo reconhecido":"termos reconhecidos"}</small>
-  </Field>;
+  </Field>
+  <label>Importar lista (TXT ou CSV)<input type="file" accept=".txt,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void load(file);e.target.value=""}}/></label>
+  <small>Use UTF-8 e um termo por linha. Em CSV, escolha a coluna da lista.</small>
+  {rows.length>0&&<div>
+    <label className="radar-check"><input type="checkbox" checked={header} onChange={e=>setHeader(e.target.checked)}/>Primeira linha é cabeçalho</label>
+    <label>Coluna de termos<select value={column} onChange={e=>setColumn(Number(e.target.value))}>{Array.from({length:rows.reduce((n,r)=>Math.max(n,r.length),0)},(_,i)=><option key={i} value={i}>{i+1} · {rows[0][i]}</option>)}</select></label>
+    <p>{incoming.length} linhas · {incoming.slice(0,4).join(" · ")}</p>
+    <Button type="button" variant="outline" disabled={!incoming.length} onClick={merge}>Adicionar à lista sem duplicar</Button>
+  </div>}
+  <small role="status">{status}</small></>;
 }
 
 export function DatasetDictionaryFields({params,onChange,dimensions}:{params:any;onChange:(value:any)=>void;dimensions:string[]}) {

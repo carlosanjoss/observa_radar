@@ -195,3 +195,9 @@ body { color:var(--radar-ink); background:var(--radar-canvas); font-family:var(-
 .sample-vocabulary textarea {width:100%;}
 .reading-filters input:not([type=checkbox]),.reading-filters select,.topic-diagnostics select {max-width:100%;}
 @media(max-width:720px){.analysis-menu>div{position:static;width:100%}.reading-filters>*{max-width:100%}}
+body label.radar-check {display:flex!important;align-items:center;gap:.55rem;flex-direction:row;justify-content:flex-start;cursor:pointer;line-height:1.45;padding:.45rem 0}
+body label.radar-check input[type=checkbox] {width:1.15rem!important;height:1.15rem;min-height:0;margin:0;flex:0 0 auto;accent-color:#10655e}
+.matrix td.dict-peak {background:#dff4ec;color:#10473f}
+.topic-key {display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:1rem 0}
+.topic-key span {border-left:12px solid;padding-left:.4rem;overflow-wrap:anywhere}
+.chart-card .recharts-tooltip-wrapper {max-width:min(32rem,85%);white-space:normal!important;overflow-wrap:anywhere}

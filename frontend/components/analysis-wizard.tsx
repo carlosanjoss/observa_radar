@@ -816,12 +816,6 @@ export function Wizard({ userId }: { userId: string }) {
               )}
               {method === "lexical" && (
                 <>
-                  <div className="sample-vocabulary">
-                    <strong>Palavras mais frequentes na amostra</strong>
-                    <p>{sampleSize===null?"Consultando o recorte…":"Amostra aleatória de "+sampleSize.toLocaleString("pt-BR")+" documentos. Copie os termos ou adicione os que deseja ignorar."}</p>
-                    <textarea readOnly aria-label="Palavras para copiar" rows={2} value={sampleTerms.map(t=>t.term).join(", ")}/>
-                    <button className="text-button" disabled={!sampleTerms.length} onClick={()=>addStopwords(sampleTerms.map(t=>t.term).join(" "))}>Ignorar estas palavras</button>
-                  </div>
                   {[
                     ["min_frequency", "Frequência mínima", "Padrão de 2 ocorrências. Aumente para excluir palavras raras ou diminua para incluí-las."],
                     ["max_terms", "Número máximo de termos", "Padrão de 100, até 1.000. A contagem percorre todo o recorte. Só os termos mais frequentes até este limite entram na lista e na rede. Aumentar inclui mais palavras e pares."],
@@ -834,7 +828,7 @@ export function Wizard({ userId }: { userId: string }) {
                     </Field>
                   ))}
                   {lexicalInvalid && <p role="alert">Escolha valores inteiros positivos, até 1.000 termos e janela de até 50 palavras.</p>}
-                  <label><input type="checkbox" checked={params.normalization==="lemma"} onChange={e=>setParams({...params,normalization:e.target.checked?"lemma":"none"})}/> Agrupar formas da mesma palavra (lematização)</label>
+                  <label className="radar-check"><input type="checkbox" checked={params.normalization==="lemma"} onChange={e=>setParams({...params,normalization:e.target.checked?"lemma":"none"})}/> Agrupar formas da mesma palavra (lematização)</label>
                   <small>Junta formas como “mulher” e “mulheres”. Por padrão, são contadas separadamente.</small>
                 </>
               )}
@@ -870,18 +864,12 @@ export function Wizard({ userId }: { userId: string }) {
                 <ScalingParameters dataset={dataset} filters={filters} method={method} params={params} metadata={meta} sourceAnalysis={sourceAnalysis} onChange={setParams}/>
               )}
               {method === "bertopic" && (
-                <Field label="Revisão exata do modelo de embeddings">
-                  <input
-                    value={params.embedding_revision || ""}
-                    onChange={(e) =>
-                      setParams({
-                        ...params,
-                        embedding_revision: e.target.value,
-                      })
-                    }
-                  />
-                  <small>Modelo multilíngue com revisão fixada. A estratégia abaixo define o tratamento dos textos maiores que a janela do encoder.</small>
-                </Field>
+                <details><summary>Avançado (reprodutibilidade)</summary>
+                  <Field label="Revisão exata do modelo de embeddings">
+                    <input readOnly value={params.embedding_revision || ""}/>
+                    <small>Versão fixada para reproduzir o modelo de embeddings.</small>
+                  </Field>
+                </details>
               )}
               {method==='bertopic'&&<Field label="Textos longos"><select value={params.long_text_strategy||'chunk_mean'} onChange={e=>setParams({...params,long_text_strategy:e.target.value})}><option value="chunk_mean">Ler todos os trechos e combinar embeddings</option><option value="truncate">Usar somente o início do texto</option></select><small>Trechos sem sobreposição; média ponderada por tokens, mantendo um embedding por documento. A escolha é registrada para reprodução e exige validação científica.</small></Field>}
               {method === "descriptive" && (
@@ -912,7 +900,7 @@ export function Wizard({ userId }: { userId: string }) {
                       Separe termos ou expressões por vírgula ou ponto e vírgula. A busca ignora acentos e diferenças entre maiúsculas e minúsculas.
                     </small>
                   </Field>
-                  <label><input type="checkbox" checked={!!params.include_variants} onChange={e=>setParams({...params,include_variants:e.target.checked})}/>Incluir variações de plural</label>
+                  <label className="radar-check"><input type="checkbox" checked={!!params.include_variants} onChange={e=>setParams({...params,include_variants:e.target.checked})}/>Incluir variações de plural</label>
                   <Field label="Janela de contexto (palavras de cada lado)">
                     <input
                       type="number"
@@ -1035,7 +1023,8 @@ export function Wizard({ userId }: { userId: string }) {
                   <Button type="button" variant="outline" onClick={()=>refreshSample(n=>n+1)}>Sugerir palavras do recorte</Button>
                   {<>
                     <p role="status">{sampleSize===null?"Consultando uma amostra aleatória…":"Amostra aleatória de "+sampleSize.toLocaleString("pt-BR")+" documentos."}</p>
-                    <label><input type="checkbox" checked={showFrequency} onChange={e=>setShowFrequency(e.target.checked)}/>Mostrar frequência na amostra</label>
+                    <textarea readOnly aria-label="Palavras para copiar" rows={2} value={sampleTerms.map(t=>t.term).join(", ")}/>
+                    <label className="radar-check"><input type="checkbox" checked={showFrequency} onChange={e=>setShowFrequency(e.target.checked)}/>Mostrar frequência na amostra</label>
                     <div className="tags">{sampleTerms.filter(t=>!stops.includes(t.term)).map(({term,count})=><button type="button" key={term} onClick={()=>addStopwords(term)}>{term}{showFrequency?" · "+count:""}</button>)}</div>
                     <Button type="button" variant="outline" disabled={!sampleTerms.some(t=>!stops.includes(t.term))} onClick={()=>addStopwords(sampleTerms.map(t=>t.term).join(" "))}>Adicionar todas</Button>
                     <Button type="button" variant="outline" disabled={sampleTerms.length<suggestionCount||suggestionCount>=100} onClick={()=>setSuggestionCount(n=>Math.min(n+20,100))}>Ver mais</Button>

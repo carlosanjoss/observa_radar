@@ -1,4 +1,5 @@
 "use client";
+import {completeTable} from "./panel-tools";
 import { ScrollableRegion } from "./scrollable-region";
 import { useEffect, useMemo, useState } from "react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip } from "recharts";
@@ -117,12 +118,26 @@ export function Occurrences({data}:{data:any}) {
     } catch(e:any){setOpened({error:e.message})}
   };
   const indexed=!!data.indexed_occurrences;
+  function occurrenceUrl(index:number,limit:number){
+    const query=new URLSearchParams({page:String(index),page_size:String(limit),order});
+    for(const [key,value] of Object.entries({...filters,platform}))if(value)query.set(key,value);
+    return "/analyses/"+data.analysis_id+"/occurrences?"+query;
+  }
+  async function allRows(){
+    const items:any[]=indexed?[]:[...(data.examples||[])];
+    if(indexed)for(let i=1;;i++){
+      const r=await api(occurrenceUrl(i,100));
+      items.push(...r.items);
+      if(items.length>=r.total)break;
+      if(!r.items.length)throw Error("Não foi possível obter a tabela completa.");
+    }
+    return items.map(r=>({Esquerda:r.left,Termo:r.term,Direita:r.right,Plataforma:r.platform,Data:r.created_at,Hostilidade:r.layer3}));
+  }
   useEffect(()=>{
     let active=true;
     setResult(null);setError("");
     if(indexed){
-      const query=new URLSearchParams({page:String(page),page_size:"20",platform,order,...filters});
-      api("/analyses/"+data.analysis_id+"/occurrences?"+query).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e.message)});
+      api(occurrenceUrl(page,20)).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e.message)});
     }
     return ()=>{active=false};
   },[data.analysis_id,indexed,page,order,platform,filters]);
@@ -139,10 +154,10 @@ export function Occurrences({data}:{data:any}) {
       {(key==="term"?data.target_terms||[]:data.categories||[]).map((v:string)=><option key={v} value={v}>{key==="term"?v:researchLabel(v)}</option>)}</select>:<input type="date" value={filters[key]} onChange={e=>change(e.target.value)}/>}</label>})}
     </div>:<p>Execução anterior: exemplos preservados. Reconfigure para pesquisar todas as ocorrências.</p>}
     {error?<p role="alert">{error}</p>:indexed&&!result?<p role="status">Consultando ocorrências…</p>:<><p>{rows.length?((page-1)*20+1)+"–"+((page-1)*20+rows.length):0} de {formatNumber(total)} ocorrências nesta seleção</p>
-    <ScrollableRegion className="result-table-scroll" label="Ocorrências no corpus"><table><thead><tr>{["Contexto esquerdo","Termo","Contexto direito","Plataforma","Data"].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{rows.map((r:any,i:number)=><tr key={i} style={{cursor:"pointer"}} onClick={()=>open(r)}><td style={{textAlign:"right"}}>{r.left}</td><th><button className="text-button" aria-label={"Abrir texto de "+r.term}>{r.term}</button></th><td>{r.right}</td><td>{r.platform||"—"}</td><td>{r.created_at?new Date(r.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—"}</td></tr>)}</tbody></table></ScrollableRegion>
+    <ScrollableRegion className="result-table-scroll" label="Ocorrências no corpus"><table ref={completeTable(allRows)}><thead><tr>{["Contexto esquerdo","Termo","Contexto direito","Plataforma","Data","Hostilidade"].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{rows.map((r:any,i:number)=><tr key={i} style={{cursor:"pointer"}} onClick={()=>open(r)}><td style={{textAlign:"right"}}>{r.left}</td><th><button className="text-button" aria-label={"Abrir texto de "+r.term}>{r.term}</button></th><td>{r.right}</td><td>{r.platform||"—"}</td><td>{r.created_at?new Date(r.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—"}</td><td>{r.layer3||"—"}</td></tr>)}</tbody></table></ScrollableRegion>
     {opened && <dialog className="reading-drawer" aria-label="Texto completo" ref={el=>{if(el&&!el.open)el.showModal()}} onClose={()=>setOpened(null)}>
       <button className="text-button" onClick={()=>setOpened(null)}>Fechar</button>
       {opened.loading?"Carregando…":opened.error||<><h3>Texto completo · ID {opened.id}</h3><p>{opened.platform} · {opened.created_at?new Date(opened.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):"Sem data"}</p>
-      <p>{[opened.layer2||[]].flat().map(researchLabel).join(", ")}</p><p style={{whiteSpace:"pre-wrap"}}>{opened.text}</p></>}</dialog>}
+      <p>{[opened.layer2||[]].flat().map(researchLabel).join(", ")}{opened.layer3&&" · Hostilidade: "+opened.layer3}</p><p style={{whiteSpace:"pre-wrap"}}>{opened.text}</p></>}</dialog>}
     <div className="table-pager"><button disabled={page===1} onClick={()=>setPage(page-1)}>Anterior</button><button disabled={20*page>=total} onClick={()=>setPage(page+1)}>Ver mais ocorrências</button></div></>}</>;
 }

@@ -3,11 +3,20 @@ from math import log2
 import sqlite3
 from .text import tokens,DEFAULT_STOPWORDS
 
-def tokenizer(p):
+def tokenizer(p, forms=None):
     from .matching import form_normalizer
     normalize = form_normalizer(p.get('normalization', 'none'))
     stops = {normalize(w.lower()) for w in p.get('stopwords', DEFAULT_STOPWORDS)}
-    return lambda text: [term for token in tokens(text, ()) if (term := normalize(token)) not in stops]
+    def prepare(text):
+        result = []
+        for token in tokens(text, ()):
+            term = normalize(token)
+            if term not in stops:
+                result.append(term)
+                if forms is not None and term in forms:
+                    forms[term][token] += 1
+        return result
+    return prepare
 
 
 def run(records,p,progress=None):
@@ -32,6 +41,8 @@ def run(records,p,progress=None):
         flush()
         selected=dict(db.execute('SELECT token,frequency FROM terms WHERE frequency>=? ORDER BY frequency DESC,rowid LIMIT ?',(minimum,maximum)))
         total=db.execute('SELECT coalesce(sum(frequency),0) FROM terms').fetchone()[0]
+        forms = {t: Counter() for t in selected} if p.get('normalization') in ('lemma','stem') else {}
+        prepare = tokenizer(p, forms or None)
         edges=Counter()
         for number,r in enumerate(records,1):
             doc=prepare(r.get('text'))
@@ -50,5 +61,5 @@ def run(records,p,progress=None):
             if len(strongest[a]) < 5: strongest[a].add(b)
             if len(strongest[b]) < 5: strongest[b].add(a)
         visible=[(a,b,count) for (a,b),count in ranked if count>=2 and (b in strongest[a] or a in strongest[b])]
-        return {'terms':[{'term':t,'frequency':c} for t,c in selected.items()],'nodes':[{'id':t,'weight':c} for t,c in selected.items()],'edges':[{'source':a,'target':b,'weight':count} for (a,b),count in ranked],'display_edges':[{'source':a,'target':b,'weight':count,'pmi':round(log2(2*count*pair_total/(marginal[a]*marginal[b])),4) if pair_total else None} for a,b,count in visible],'token_count':total,'eligible_documents':valid,'excluded_documents':len(records)-valid,'window':window,'cooccurrence_definition':'Pares de ocorrências em uma janela de tokens posteriores dentro de cada documento, após stopwords. Rede: vínculos com pelo menos duas ocorrências entre os cinco mais fortes de cada termo (união). PMI simétrico em bits (v2): cada par não dirigido equivale a duas orientações equiprováveis; marginais das extremidades nos pares selecionados.','processing':'Contagem exata em disco e duas passagens; sem amostragem.','edge_display':{'minimum_frequency':2,'top_neighbors_per_term':5,'association_metrics':['frequency','pmi']}}
+        return {'terms':[{'term':t,'frequency':c, **({'forms':dict(forms[t].most_common())} if t in forms else {})} for t,c in selected.items()],'nodes':[{'id':t,'weight':c} for t,c in selected.items()],'edges':[{'source':a,'target':b,'weight':count} for (a,b),count in ranked],'display_edges':[{'source':a,'target':b,'weight':count,'pmi':round(log2(2*count*pair_total/(marginal[a]*marginal[b])),4) if pair_total else None} for a,b,count in visible],'token_count':total,'eligible_documents':valid,'excluded_documents':len(records)-valid,'window':window,'cooccurrence_definition':'Pares de ocorrências em uma janela de tokens posteriores dentro de cada documento, após stopwords. Rede: vínculos com pelo menos duas ocorrências entre os cinco mais fortes de cada termo (união). PMI simétrico em bits (v2): cada par não dirigido equivale a duas orientações equiprováveis; marginais das extremidades nos pares selecionados.','processing':'Contagem exata em disco e duas passagens; sem amostragem.','edge_display':{'minimum_frequency':2,'top_neighbors_per_term':5,'association_metrics':['frequency','pmi']}}
     finally:db.close()

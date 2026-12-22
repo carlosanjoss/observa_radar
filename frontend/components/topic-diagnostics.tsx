@@ -39,7 +39,7 @@ export function TopicDiagnostics({quality,onInspect,data}:{quality:any;data?:any
     <FieldTable caption="Indicadores do diagnóstico" rows={[
       ["Tópicos regulares",formatNumber(quality.regular_topics)],
       ["Documentos em outliers",formatNumber(quality.outlier_documents)+" ("+formatNumber(100*quality.outlier_fraction)+"%)"],
-      ["Tópicos pequenos (menos de 5 documentos)",small.map((value:number)=>value+1).join(", ") || "Nenhum"],
+      ["Tópicos pequenos (menos de 5 documentos)",small.map((value:number)=>name(value)).join(", ") || "Nenhum"],
     ]}/>
     <h3>Sobreposições com Jaccard ≥ 0,25</h3>
     <ScrollableRegion className="result-table-scroll" label="Sobreposições entre tópicos"><table className="topic-overlaps">

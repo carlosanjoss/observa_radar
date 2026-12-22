@@ -594,7 +594,7 @@ test("cruzamento alterna denominadores e respeita escala de hostilidade",async({
   await cross.getByRole("button",{name:/^X /}).click();
   await expect(cell).toHaveText("50,0%");
   const file=page.waitForEvent("download");
-  await cross.getByText("CSV da página").click();
+  await cross.getByText("CSV (tabela completa)").click();
   expect((await file).suggestedFilename()).toBe("crossings.csv");
 });
 
@@ -610,6 +610,8 @@ test("dicionários somam termos, mostram coincidência e abrem textos destacados
   ]}}));
   await expect(page.locator(".stat-card").filter({hasText:"Termos pesquisados"})).toContainText("4");
   await expect(page.locator('[data-chart-id="prevalence"]')).toContainText("ambos os dicionários");
+  await page.getByLabel("Ajustar ao maior valor").check();
+  await expect(page.locator(".dict-peak meter").first()).toHaveAttribute("max","0.5");
   const first=page.locator('[data-chart-id="dictionary-0"]');
   await expect(first).toContainText("Sem ocorrência: zero");
   await first.locator(".recharts-bar-rectangle path").first().click();
@@ -627,7 +629,7 @@ test("concordância abre o documento completo e filtra a consulta",async({page})
   await page.route("**/api/analyses/visual-run/documents?*",r=>r.fulfill({json:{total:1,items:[{id:"42",text:"Documento completo",platform:"Reddit",layer2:["racism"]}]}}));
   const req=page.waitForRequest(r=>r.url().includes("category=racism"));
   await page.getByLabel("Tipo de preconceito").selectOption("racism");
-  await req;
+  expect((await req).url()).not.toMatch(/[?&](start|end)=/);
   await page.getByRole("button",{name:"Abrir texto de AÇÃO"}).click();
   await expect(page.getByRole("dialog")).toContainText("Documento completo");
   await expect(page.getByRole("dialog")).toContainText("Racismo");
@@ -655,4 +657,42 @@ test("tópicos permitem leitura, interpretação e revisão antes da fusão",asy
   const req=page.waitForRequest(r=>r.url().endsWith("/topics/1/validation"));
   await page.getByRole("button",{name:"Salvar interpretação"}).click();
   expect((await req).postDataJSON().human_label).toBe("Eleições");
+});
+
+test("CSV inclui todas as páginas da distribuição",async({page})=>{
+  const platform=Object.fromEntries(Array.from({length:42},(_,i)=>["canal-"+i,42-i]));
+  await setup(page,{analysis_type:"descriptive",counts:{platform}});
+  const panel=page.locator("[data-chart-id]").filter({hasText:"canal-0"}).first();
+  const file=page.waitForEvent("download");
+  await panel.getByText("CSV (tabela completa)").click();
+  const csv=await readFile(await (await file).path(),"utf8");
+  expect(csv).toContain("canal-41");
+  expect(csv.match(/canal-/g)).toHaveLength(42);
+});
+
+test("legenda, escala diária e exclusão de sem tópico",async({page})=>{
+  const topics=[{id:-1,count:4573},{id:0,count:4626,topic_name:"Debate eleitoral"}];
+  const group=(value:string)=>topics.map(t=>({topic_id:t.id,value,count:t.count}));
+  await setup(page,{topics,topic_crossings:{platform:group("A"),day:group("2026-10-01"),layer2:group("racism")}},"bertopic");
+  await expect(page.locator(".topic-review-grid button").first()).toContainText("4.626");
+  await expect(page.locator(".topic-key")).toHaveCount(2);
+  await expect(page.locator(".topic-key").first()).toContainText("Leitura de teste");
+  await page.getByLabel(/Ocultar “Sem tópico”/).check();
+  await expect(page.locator(".topic-key").first()).not.toContainText("Sem tópico");
+  await page.getByLabel("Unidade por dia").selectOption("percent");
+  await expect(page.locator('[data-chart-id="topic-day"] .recharts-wrapper > svg')).toContainText("Percentual");
+  await expect(page.locator('[data-chart-id="topic-day"] tbody')).toContainText("100,0%");
+});
+
+test("expressão mostra formas e gráficos do recorte",async({page})=>{
+  await setup(page,{analysis_type:"concordance",target_term:"pobre de direita",window:4,total_matches:3,documents_with_target:2,
+    occurrence_summary:{forms:{"pobre de direita":2,"pobres de direita":1},day:{"2026-10-01":3},platform:{A:3},layer2:{racism:2}}},"concordance");
+  await expect(page.getByText(/3 ocorrências em 2 textos · janela/)).toBeVisible();
+  await expect(page.getByText(/pobres de direita: 1/)).toBeVisible();
+  await expect(page.locator('[data-chart-id^="occ-"]')).toHaveCount(3);
+});
+
+test("formas originais no gráfico de frequência e na nuvem",async({page})=>{
+  await setup(page,{analysis_type:"lexical",terms:[{term:"direito",frequency:3,forms:{direito:1,direita:1,direitos:1}}]},"lexical");
+  await expect(page.locator("svg title").filter({hasText:"direita (1)"})).toHaveCount(2);
 });

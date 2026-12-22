@@ -51,7 +51,7 @@ function Document({row,marks,onMark,disabled}:{row:any}&MarkProps){
           {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       )}
-      {(row.layer1 != null || categories.length > 0 || row.hate_probability!=null) && (
+      {(row.layer1 != null || row.layer3 != null || categories.length > 0 || row.hate_probability!=null) && (
         <div className="document-labels">
           {row.layer1 != null && (
             <span>Classificação: {researchLabel(row.layer1)}</span>
@@ -59,6 +59,7 @@ function Document({row,marks,onMark,disabled}:{row:any}&MarkProps){
           {categories.map((c: any) => (
             <span key={String(c)}>{researchLabel(c)}</span>
           ))}
+          {row.layer3!=null&&<span>Hostilidade: {researchLabel(row.layer3)}</span>}
           {row.hate_probability!=null&&Number.isFinite(Number(row.hate_probability))&&<span>Chance de ser ódio estimada pelo modelo: {(Number(row.hate_probability)*100).toFixed(1)}%</span>}
         </div>
       )}

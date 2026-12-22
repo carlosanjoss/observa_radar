@@ -20,6 +20,27 @@ def search_form(parameters):
     return lambda word: fold(base(word.casefold()), parameters.get('ignore_accents', False))
 
 
+class OccurrenceSummary:
+    def __init__(self, timezone):
+        self.timezone = timezone or 'America/Sao_Paulo'
+        self.groups = {key:Counter() for key in ('forms','day','platform','layer2')}
+
+    def add(self, item):
+        from .descriptive import local_day
+        from .units import public_occurrence
+        term = public_occurrence(item)['term']
+        form = ' '.join(WORD.findall(term.casefold()))
+        self.groups['forms'][form or 'Não informado'] += 1
+        try:
+            day = local_day(item.get('created_at'), self.timezone)
+        except ValueError:
+            day = None
+        self.groups['day'][day or 'Sem data'] += 1
+        self.groups['platform'][item.get('platform') or 'Não informado'] += 1
+        labels = item.get('layer2') or ['Não informado']
+        self.groups['layer2'].update(set(labels if isinstance(labels,list) else [labels]))
+
+
 def concordance(records, parameters, save=None, progress=None):
     terms, window, maximum, neighbors = options(parameters)
     normalize = search_form(parameters)
@@ -33,6 +54,7 @@ def concordance(records, parameters, save=None, progress=None):
     document_frequency, near_documents, counts = Counter(), Counter(), Counter()
     categories = set()
     platforms, examples = set(), []
+    summary = OccurrenceSummary(parameters.get('date_timezone'))
     total = target_documents = documents = 0
     for documents, row in enumerate(records, 1):
         text = str(row.get('text') or '')
@@ -48,7 +70,7 @@ def concordance(records, parameters, save=None, progress=None):
             labels = labels if isinstance(labels, list) else [labels]
             categories.update(map(str, labels))
             item = {
-                'layer2': labels, 'matched': matched,
+                'layer3':row.get('layer3'), 'layer2': labels, 'matched': matched,
                 'left': text[spans[low].start():spans[start].start()].strip(),
                 'term': text[spans[start].start():spans[end-1].end()],
                 'right': text[spans[end-1].end():spans[high-1].end()].strip(),
@@ -57,6 +79,7 @@ def concordance(records, parameters, save=None, progress=None):
                 'left_neighbor': terms_original[start-1] if start else '',
                 'right_neighbor': terms_original[end] if end < len(words) else '',
             }
+            summary.add(item)
             total += 1
             found = True
             if row.get('platform'):
@@ -83,7 +106,7 @@ def concordance(records, parameters, save=None, progress=None):
     return {
         'analysis_type':'concordance', 'target_term':'; '.join(terms), 'target_terms': terms,
         'total_matches':total, 'total_documents':documents, 'documents_with_target':target_documents,
-        'window':window, 'examples':examples, 'collocates':collocates[:neighbors],
+        'occurrence_summary':summary.groups, 'window':window, 'examples':examples, 'collocates':collocates[:neighbors],
         'categories': sorted(categories), 'platforms': sorted(platforms), 'indexed_occurrences':save is not None,
         'notes':[f'{total:,} ocorrências em {target_documents:,} textos.'.replace(',', '.'),
                  f'Cada ocorrência mostra até {window} palavras de cada lado; a lista de ignoradas só afeta as colocações.',

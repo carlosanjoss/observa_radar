@@ -27,7 +27,10 @@ def test_thousand_terms_and_pair_window():
     assert len(run(rows,{'min_frequency':1})['terms'])==100
     params={'normalization':'lemma','window':1,'min_frequency':1}
     result=run([{'text':'mulheres e mulher'}],params)
-    assert result['terms']==[{'term':'mulher','frequency':2}]
+    assert result['terms']==[{'term':'mulher','frequency':2,'forms':{'mulheres':1,'mulher':1}}]
+    grouped=run([{'text':'direito direita direitos'}],params)
+    assert sum(t['frequency'] for t in grouped['terms'])==3
+    assert {w for t in grouped['terms'] for w in t['forms']}=={'direita','direito','direitos'}
     read=reader(SimpleNamespace(analysis_type='lexical',parameters=params,result=result),'mulher',pair='VOTO')
     assert read({'text':'Mulheres e voto'})['hit_count']==2
     assert read({'text':'Mulher cidade voto'}) is None
@@ -86,3 +89,29 @@ def test_derived_topics_preserve_parent_and_export_labels(client):
         docs=web.get('/api/analyses/'+child+'/topics/0/documents?category=a&platform=P').json()
         assert docs['total']==2 and docs['items'][0]['topic_score']>.25
     assert len(web.get(path+'/results').json()['topics'])==3
+
+
+def test_expression_forms_dates_and_historical_summary(client):
+    web,db=client
+    rows=[{'id':1,'text':'Pobre de direita, pobres de direita','layer2':['x','y'],'layer3':'N2',
+           'platform':'A','created_at':'2026-11-01T01:00:00Z'}]
+    a=fixture_run(db,'concordance',{'target_term':'pobre de direita','include_variants':True},rows)
+    a.result=index_concordance(db,a,[rows],lambda *_:None)
+    db.commit()
+    login(web)
+    body=web.get('/api/analyses/run/occurrences?order=right&page_size=1&summary=true').json()
+    assert body['total']==2 and body['items'][0]['layer3']=='N2'
+    assert a.result['documents_with_target']==1
+    assert body['occurrence_summary']==a.result['occurrence_summary']=={
+        'forms':{'pobre de direita':1,'pobres de direita':1},'day':{'2026-10-31':2},
+        'layer2':{'x':2,'y':2},'platform':{'A':2}}
+
+
+def test_recover_forms_from_preserved_corpus(client):
+    web,db=client
+    rows=[{'id':1,'text':'Mulheres e mulher'}]
+    a=fixture_run(db,'lexical',{'normalization':'lemma'},rows)
+    a.result={'terms':[{'term':'mulher','frequency':2}]}
+    db.commit()
+    login(web)
+    assert web.get('/api/analyses/run/lexical-forms').json()=={'mulher':{'mulher':1,'mulheres':1}}
